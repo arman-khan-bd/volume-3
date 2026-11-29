@@ -1,6 +1,6 @@
 [package]
 name = "volume-3"
-version = "0.1.0"
+version = "0.1.1"
 description = "Volume 3 — Transparent screen zone scroll-wheel audio control"
 authors = ["Volume 3 Contributors"]
 edition = "2021"
