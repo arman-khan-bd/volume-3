@@ -15,99 +15,37 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Test & Smoke Build (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-22.04, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  build-cpp-windows:
+    name: Build & Test C++20 Win32 App
+    runs-on: windows-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
-        uses: actions/setup-node@v4
+      - name: Setup MSVC Developer Prompt
+        uses: ilammy/msvc-dev-cmd@v1
         with:
-          node-version: 20
-          cache: npm
+          arch: x64
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - name: Configure C++20 CMake Project
+        run: cmake -B cpp/build -S cpp -G Ninja -DCMAKE_BUILD_TYPE=Release
 
-      - name: Cache Rust dependencies
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri -> target
+      - name: Build Volume 3 Native EXE & Tests
+        run: cmake --build cpp/build
 
-      - name: Install Linux dependencies
-        if: startsWith(matrix.os, 'ubuntu')
+      - name: Run C++ Core Unit Tests
+        run: ctest --test-dir cpp/build --output-on-failure --verbose
+
+      - name: Verify Portable Binary Size
+        shell: pwsh
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            patchelf \
-            libpulse-dev \
-            libasound2-dev \
-            libx11-dev \
-            libxi-dev \
-            libxtst-dev \
-            libxdo-dev \
-            libevdev-dev \
-            xvfb
+          $exe = Get-Item cpp/build/volume-3.exe
+          Write-Host "Built C++ Native binary: $($exe.FullName) ($([math]::Round($exe.Length / 1024, 1)) KB)"
 
-      - name: Install frontend dependencies
-        run: npm ci
-
-      - name: Build and typecheck UI
-        run: npm run build
-
-      - name: Check Rust formatting
-        run: cargo fmt --all --check --manifest-path src-tauri/Cargo.toml
-
-      - name: Run Clippy linter
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-
-      - name: Run Rust unit tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml --verbose
-
-      - name: Smoke test Tauri build (Linux)
-        if: startsWith(matrix.os, 'ubuntu')
-        run: xvfb-run npx @tauri-apps/cli build --no-bundle --debug
-
-      - name: Smoke test Tauri build (Windows & macOS)
-        if: "!startsWith(matrix.os, 'ubuntu')"
-        run: npx @tauri-apps/cli build --no-bundle --debug
-
-      - name: Upload PR build artifact (Windows)
-        if: github.event_name == 'pull_request' && matrix.os == 'windows-latest'
+      - name: Upload CI Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: volume-3-windows-debug
-          path: src-tauri/target/debug/volume-3.exe
-          if-no-files-found: warn
-
-      - name: Upload PR build artifact (macOS)
-        if: github.event_name == 'pull_request' && matrix.os == 'macos-latest'
-        uses: actions/upload-artifact@v4
-        with:
-          name: volume-3-macos-debug
-          path: src-tauri/target/debug/volume-3
-          if-no-files-found: warn
-
-      - name: Upload PR build artifact (Linux)
-        if: github.event_name == 'pull_request' && startsWith(matrix.os, 'ubuntu')
-        uses: actions/upload-artifact@v4
-        with:
-          name: volume-3-linux-debug
-          path: src-tauri/target/debug/volume-3
-          if-no-files-found: warn
+          name: volume-3-cpp-ci-x64
+          path: cpp/build/volume-3.exe
+          if-no-files-found: error

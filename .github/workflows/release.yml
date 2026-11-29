@@ -1,4 +1,4 @@
-name: Build All OS Installers & Release
+name: Build & Release C++ EXE
 
 on:
   push:
@@ -8,218 +8,114 @@ on:
   workflow_dispatch:
     inputs:
       create_release:
-        description: "Publish a GitHub Release when running manually (leave false for artifacts only)"
+        description: "Publish a GitHub Release when running manually"
         required: false
         default: "false"
         type: choice
         options: ["false", "true"]
 
 concurrency:
-  group: build-installers-${{ github.ref }}
+  group: release-cpp-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
-  build-installers:
-    name: Build Installers (${{ matrix.label }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: "Windows (.exe & .msi)"
-            platform: windows-latest
-            target: x86_64-pc-windows-msvc
-            args: "--bundles nsis,msi"
-            artifact: volume-3-windows-exe-msi
-          - label: "Linux (.deb, .rpm & .AppImage)"
-            platform: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            args: "--bundles deb,rpm,appimage"
-            artifact: volume-3-linux-deb-rpm-appimage
-          - label: "macOS Universal (.dmg & .app)"
-            platform: macos-latest
-            target: universal-apple-darwin
-            args: "--target universal-apple-darwin --bundles dmg,app"
-            artifact: volume-3-macos-dmg-app
-
-    runs-on: ${{ matrix.platform }}
+  build-and-release:
+    name: Build C++ Native Windows EXE & Installer
+    runs-on: windows-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
-        uses: actions/setup-node@v4
+      - name: Setup MSVC Developer Prompt
+        uses: ilammy/msvc-dev-cmd@v1
         with:
-          node-version: 20
-          cache: npm
+          arch: x64
 
-      - name: Install Rust Toolchain (macOS Universal)
-        if: matrix.platform == 'macos-latest'
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-apple-darwin, aarch64-apple-darwin
-
-      - name: Install Rust Toolchain (Windows & Linux)
-        if: matrix.platform != 'macos-latest'
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
-      - name: Cache Rust dependencies
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri -> target
-
-      - name: Install Linux packaging dependencies
-        if: matrix.platform == 'ubuntu-22.04'
+      - name: Configure & Build C++20 Volume 3 (Release)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            patchelf \
-            libpulse-dev \
-            libasound2-dev \
-            libx11-dev \
-            libxi-dev \
-            libxtst-dev \
-            libxdo-dev \
-            libevdev-dev \
-            libssl-dev \
-            rpm \
-            squashfs-tools \
-            libfuse2 \
-            xdg-utils
+          cmake -B cpp/build -S cpp -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build cpp/build
+          ctest --test-dir cpp/build --output-on-failure --verbose
 
-      - name: Install frontend dependencies
-        run: npm ci
-
-      - name: Build frontend UI
-        run: npm run build
-
-      - name: Build All OS Bundles
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: "1"
-          NO_STRIP: "true"
-        run: npx @tauri-apps/cli build ${{ matrix.args }}
-
-      - name: Archive macOS .app bundle
-        if: matrix.platform == 'macos-latest'
+      - name: Package Portable EXE, Installer & Checksums
+        shell: pwsh
         run: |
-          mkdir -p src-tauri/target/universal-apple-darwin/release/bundle/macos
-          if [ -d "src-tauri/target/universal-apple-darwin/release/bundle/macos/Volume 3.app" ]; then
-            tar -czf "src-tauri/target/universal-apple-darwin/release/bundle/macos/Volume-3-macOS-Universal.app.tar.gz" \
-              -C "src-tauri/target/universal-apple-darwin/release/bundle/macos" "Volume 3.app"
-          fi
-
-      - name: Package portable Windows .exe copy
-        if: matrix.platform == 'windows-latest'
-        shell: powershell
-        run: |
-          New-Item -ItemType Directory -Force -Path "src-tauri/target/release/bundle/portable" | Out-Null
-          Copy-Item "src-tauri/target/release/volume-3.exe" "src-tauri/target/release/bundle/portable/Volume-3-portable-x64.exe" -Force
-
-      - name: Summarize Built Installers (Windows)
-        if: matrix.platform == 'windows-latest'
-        shell: powershell
-        run: |
-          echo "### Windows Installers" >> $env:GITHUB_STEP_SUMMARY
-          echo "| File | Size |" >> $env:GITHUB_STEP_SUMMARY
-          echo "| :--- | :--- |" >> $env:GITHUB_STEP_SUMMARY
-          Get-ChildItem -Path "src-tauri/target/release/bundle" -Recurse -Include *.exe,*.msi | ForEach-Object {
-            $mb = [math]::Round($_.Length / 1MB, 2)
-            echo "| $($_.Name) | $mb MB |" >> $env:GITHUB_STEP_SUMMARY
+          $tag = "${{ github.ref_name }}"
+          if ($tag -match "^v(.+)$") {
+            $ver = $Matches[1]
+          } else {
+            $ver = "0.2.0"
           }
+          $env:V3_TAG = "v$ver"
+          "V3_TAG=v$ver" | Out-File -FilePath $env:GITHUB_ENV -Append
 
-      - name: Summarize Built Installers (Linux & macOS)
-        if: matrix.platform != 'windows-latest'
-        run: |
-          echo "### ${{ matrix.label }}" >> $GITHUB_STEP_SUMMARY
-          echo "| File | Size |" >> $GITHUB_STEP_SUMMARY
-          echo "| :--- | :--- |" >> $GITHUB_STEP_SUMMARY
-          find src-tauri/target/ -type f \( -name "*.dmg" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" -o -name "*.tar.gz" \) | while read -r file; do
-            filename=$(basename "$file")
-            filesize=$(du -h "$file" | cut -f1)
-            echo "| $filename | $filesize |" >> $GITHUB_STEP_SUMMARY
-          done
+          New-Item -ItemType Directory -Force -Path release-out | Out-Null
+          Copy-Item "cpp/build/volume-3.exe" "release-out/Volume-3-portable-x64.exe" -Force
 
-      - name: Upload OS Installers Artifact
+          # Build NSIS Setup Installer
+          makensis "/DAPP_VERSION=$ver" cpp/installer/volume3.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $setup = Get-Item "cpp/installer/Volume.3_${ver}_x64-setup.exe"
+          Copy-Item $setup.FullName "release-out/$($setup.Name)" -Force
+
+          # Build Portable ZIP
+          New-Item -ItemType Directory -Force -Path zip-stage | Out-Null
+          Copy-Item "cpp/build/volume-3.exe" "zip-stage/volume-3.exe" -Force
+          Copy-Item "README.md" "zip-stage/README.md" -Force
+          Compress-Archive -Path zip-stage/* -DestinationPath "release-out/Volume.3_${ver}_x64_portable.zip" -Force
+
+          # Compute SHA256SUMS
+          $hashes = Get-ChildItem release-out -File | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)"
+          }
+          $hashes | Out-File -FilePath "release-out/SHA256SUMS.txt" -Encoding ascii
+
+          Get-ChildItem release-out -File | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: |
-            src-tauri/target/**/bundle/**/*.exe
-            src-tauri/target/**/bundle/**/*.msi
-            src-tauri/target/**/bundle/**/*.dmg
-            src-tauri/target/**/bundle/**/*.deb
-            src-tauri/target/**/bundle/**/*.rpm
-            src-tauri/target/**/bundle/**/*.AppImage
-            src-tauri/target/**/bundle/**/*.tar.gz
-            src-tauri/target/**/bundle/**/*.sig
-          if-no-files-found: warn
+          name: volume-3-cpp-windows-x64
+          path: release-out/*
 
-  collect-and-checksums:
-    name: Collect All OS Packages & Generate SHA256SUMS
-    needs: build-installers
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Download all OS build artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: release-artifacts
-
-      - name: Collect installers and compute SHA256SUMS
-        run: |
-          mkdir -p all-os-installers
-          find release-artifacts -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" -o -name "*.tar.gz" \) -exec cp {} all-os-installers/ \;
-          cd all-os-installers
-          sha256sum * > SHA256SUMS.txt
-          echo "## Volume 3 — Built Installers Across All Operating Systems" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          ls -lh >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          cat SHA256SUMS.txt >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-
-      - name: Upload combined all-OS installers artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: volume-3-all-os-installers
-          path: all-os-installers/*
-
-      - name: Publish GitHub Release & Upload All OS Installers
+      - name: Publish GitHub Release (C++ Native EXE & Setup)
         if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.create_release == 'true'
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
-          TAG="${{ github.ref_name }}"
-          case "$TAG" in
-            v*) ;;
-            *) TAG="v$(node -p "require('./package.json').version")" ;;
-          esac
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" all-os-installers/* --clobber
-            gh release edit "$TAG" \
-              --draft=false \
-              --target "${{ github.sha }}" \
-              --title "Volume 3 $TAG" \
-              --notes "Download Volume 3 installers for Windows (.exe, .msi, portable), Linux (.deb, .rpm, .AppImage), and macOS Universal (.dmg, .app.tar.gz)."
-          else
-            gh release create "$TAG" \
-              all-os-installers/* \
-              --target "${{ github.sha }}" \
-              --title "Volume 3 $TAG" \
-              --notes "Download Volume 3 installers for Windows (.exe, .msi, portable), Linux (.deb, .rpm, .AppImage), and macOS Universal (.dmg, .app.tar.gz)."
-          fi
+          $tag = $env:V3_TAG
+          $notes = @"
+          **Volume 3 $tag — Ultra-Light Native C++20 Win32 Edition**
+
+          - Zero Chromium / WebView2 (~2–4 MB RAM total, instant startup)
+          - Native Win32 tabbed UI (Quick Setup, Scroll Areas, Volume Popup, Mixer, Advanced)
+          - Anti-aliased GDI+ per-pixel alpha OSD themes + click-through screen edge highlights
+          - Windows Taskbar, Top, Left, and Right edge scroll volume control with WASAPI per-app mixer
+
+          Downloads:
+          - **Installer**: ``Volume.3_*_x64-setup.exe``
+          - **Portable EXE**: ``Volume-3-portable-x64.exe``
+          - **Portable ZIP**: ``Volume.3_*_x64_portable.zip``
+          "@
+
+          $exists = $true
+          try {
+            gh release view $tag *> $null
+            if ($LASTEXITCODE -ne 0) { $exists = $false }
+          } catch {
+            $exists = $false
+          }
+
+          if ($exists) {
+            gh release upload $tag release-out/* --clobber
+            gh release edit $tag --draft=false --target "${{ github.sha }}" --title "Volume 3 $tag (C++ Ultra-Light)" --notes $notes
+          } else {
+            gh release create $tag release-out/* --target "${{ github.sha }}" --title "Volume 3 $tag (C++ Ultra-Light)" --notes $notes
+          }

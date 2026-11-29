@@ -5,7 +5,18 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen)](https://github.com/arman-khan-bd/volume-3)
 
-**Volume 3** is an open-source, lightweight cross-platform desktop application inspired by Volume². Instead of hunting for a tiny tray icon or media keys, Volume 3 lets you place transparent scroll-wheel zones anywhere on your screen (such as over the Windows Taskbar, screen edges, or custom floating regions).
+**Volume 3** (`v0.2.0+`) is an open-source, ultra-lightweight **C++20 native Win32** volume controller inspired by Volume². Zero WebView2 or Chromium overhead (**~2–4 MB RAM**, tiny standalone `.exe`, instant launch). Instead of hunting for the Windows tray icon or media keys, Volume 3 lets you scroll anywhere over the **Windows Taskbar**, **Top**, **Left**, or **Right** screen edge to adjust system speakers, microphone, or per-app sound with native anti-aliased GDI+ On-Screen Display (OSD) popups while all clicks pass right through.
+
+> **Build locally with C++20:**
+> ```powershell
+> # MinGW-w64
+> mingw32-make -C cpp test all
+>
+> # Or CMake + MSVC / Ninja
+> cmake -B cpp/build -S cpp -G Ninja -DCMAKE_BUILD_TYPE=Release
+> cmake --build cpp/build
+> ctest --test-dir cpp/build --output-on-failure
+> ```
 
 Rolling your mouse scroll wheel over an active zone adjusts system, microphone, or application audio immediately with 18 customizable On-Screen Display (OSD) styles, while clicks, drags, and hover events pass right through to the windows underneath.
 

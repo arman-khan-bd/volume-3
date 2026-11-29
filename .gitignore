@@ -1,6 +1,11 @@
 target/
 node_modules/
 dist/
+cpp/build/
+cpp/build-msvc/
+cpp/installer/*.exe
+release-out/
+zip-stage/
 .DS_Store
 Thumbs.db
 *.log
