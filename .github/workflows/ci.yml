@@ -44,7 +44,7 @@ jobs:
           Write-Host "Built C++ Native binary: $($exe.FullName) ($([math]::Round($exe.Length / 1024, 1)) KB)"
 
       - name: Upload CI Build Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: volume-3-cpp-ci-x64
           path: cpp/build/volume-3.exe
