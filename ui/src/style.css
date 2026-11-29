@@ -573,7 +573,8 @@ body.osd-view {
 }
 .osd-gaming-rgb .osd-row { display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 8px; }
 .osd-gaming-rgb .osd-track { height: 8px; background: #22222d; border-radius: 4px; overflow: hidden; }
-.osd-gaming-rgb .osd-fill { height: 100%; background: linear-gradient(90deg, #00eeff, #ff0055); animation: rgbCycle 4s linear infinite; }
+.osd-gaming-rgb .osd-fill { height: 100%; background: linear-gradient(90deg, #00eeff, #ff0055); }
+.osd-live-preview-box * { animation: none !important; transition: none !important; }
 
 /* 16. Studio VU Meter */
 .osd-studio-vu {

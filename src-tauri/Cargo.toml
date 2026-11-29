@@ -1,6 +1,6 @@
 [package]
 name = "volume-3"
-version = "0.1.2"
+version = "0.1.3"
 description = "Volume 3 — Transparent screen zone scroll-wheel audio control"
 authors = ["Volume 3 Contributors"]
 edition = "2021"
@@ -26,6 +26,7 @@ windows-core = "0.62"
 version = "0.62"
 features = [
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
     "Win32_System_Com",

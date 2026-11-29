@@ -44,7 +44,7 @@ fn now_ms() -> u64 {
 pub fn get_recent_osd_payload() -> Option<OsdPayload> {
     let guard = last_osd_store().lock().ok()?;
     let stored = guard.as_ref()?;
-    if now_ms().saturating_sub(stored.timestamp_ms) <= 3000 {
+    if now_ms().saturating_sub(stored.timestamp_ms) <= 30_000 {
         Some(stored.payload.clone())
     } else {
         None
@@ -69,8 +69,9 @@ impl OsdManager {
         {
             use windows::Win32::Foundation::RECT;
             use windows::Win32::UI::WindowsAndMessaging::{
-                GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetSystemMetrics,
-                GetWindowLongPtrW, GetWindowRect, GWL_STYLE, SM_CXSCREEN, SM_CYSCREEN, WS_CAPTION,
+                GetClassNameW, GetDesktopWindow, GetForegroundWindow, GetShellWindow,
+                GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, GWL_STYLE, SM_CXSCREEN,
+                SM_CYSCREEN, WS_CAPTION, WS_CHILD,
             };
 
             // SAFETY: Calling standard Win32 APIs to inspect foreground window bounds and style
@@ -80,10 +81,28 @@ impl OsdManager {
                     return false;
                 }
 
+                let mut cls_buf = [0u16; 128];
+                let cls_len = GetClassNameW(fg, &mut cls_buf);
+                if cls_len > 0 {
+                    let cls = String::from_utf16_lossy(&cls_buf[..cls_len as usize]);
+                    if matches!(
+                        cls.as_str(),
+                        "WorkerW"
+                            | "Progman"
+                            | "Shell_TrayWnd"
+                            | "Shell_SecondaryTrayWnd"
+                            | "NotifyIconOverflowWindow"
+                            | "Windows.UI.Core.CoreWindow"
+                    ) {
+                        return false;
+                    }
+                }
+
                 let style = GetWindowLongPtrW(fg, GWL_STYLE);
+                let is_child = (style & (WS_CHILD.0 as isize)) != 0;
                 let has_caption = (style & (WS_CAPTION.0 as isize)) == (WS_CAPTION.0 as isize);
-                if has_caption {
-                    // Normal or maximized titled windows should not suppress OSD
+                if is_child || has_caption {
+                    // Normal, child, or maximized titled windows should not suppress OSD
                     return false;
                 }
 
@@ -294,18 +313,30 @@ impl OsdManager {
         muted: bool,
         target_name: &str,
     ) {
-        if !config.enabled {
+        Self::show_volume_forced(app, config, level, muted, target_name, false);
+    }
+
+    /// Displays the OSD, optionally bypassing fullscreen suppression (e.g. explicit UI Preview).
+    pub fn show_volume_forced(
+        app: &AppHandle,
+        config: &OsdConfig,
+        level: f32,
+        muted: bool,
+        target_name: &str,
+        force: bool,
+    ) {
+        if !force && !config.enabled {
             return;
         }
 
-        if config.hide_in_fullscreen && Self::is_fullscreen_active() {
+        if !force && config.hide_in_fullscreen && Self::is_fullscreen_active() {
             log::debug!("OSD suppressed: fullscreen application active");
             return;
         }
 
         let theme_name = config.theme.clone();
         let scale_raw = config.scale;
-        let (_, _, user_scale) = Self::compute_dimensions(&theme_name, scale_raw, 1.0);
+        let (log_w, log_h, user_scale) = Self::compute_dimensions(&theme_name, scale_raw, 1.0);
 
         let payload = OsdPayload {
             volume: level,
@@ -342,7 +373,7 @@ impl OsdManager {
             let (win_w, win_h, _) = Self::compute_dimensions(&theme_name, scale_raw, dpi_scale);
 
             let Some(osd_win) =
-                Self::ensure_osd_window_on_main_thread(&app_handle, win_w, win_h, true)
+                Self::ensure_osd_window_on_main_thread(&app_handle, log_w, log_h, true)
             else {
                 return;
             };
@@ -387,8 +418,7 @@ impl OsdManager {
                 win_w,
                 win_h
             );
-            let _ = osd_win.emit("osd-show", payload.clone());
-            let _ = app_handle.emit("osd-show", payload);
+            let _ = osd_win.emit("osd-show", payload);
         }) {
             log::warn!("Failed to schedule OSD display on main thread: {err}");
         }

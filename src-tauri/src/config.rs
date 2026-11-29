@@ -304,7 +304,29 @@ pub fn load_config() -> Result<Settings, ConfigError> {
     }
 
     let contents = fs::read_to_string(&path)?;
-    let settings: Settings = serde_json::from_str(&contents)?;
+    let mut settings: Settings = serde_json::from_str(&contents)?;
+    // Migrate legacy volatile numeric PIDs (e.g. "8720") to stable app name or Master
+    let mut migrated = false;
+    for zone in &mut settings.zones {
+        if let VolumeTarget::App(ref target_id) = zone.target {
+            if !target_id.is_empty() && target_id.chars().all(|c| c.is_ascii_digit()) {
+                let candidate = zone
+                    .name
+                    .strip_suffix(" Volume")
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
+                zone.target = match candidate {
+                    Some(app_name) => VolumeTarget::App(app_name),
+                    None => VolumeTarget::Master,
+                };
+                migrated = true;
+            }
+        }
+    }
+    if migrated {
+        let _ = save_config(&settings);
+    }
     Ok(settings)
 }
 

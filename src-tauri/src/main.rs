@@ -3,12 +3,15 @@
 use crate::config::Settings;
 use crate::input::InputHook;
 use crate::volume::{AppAudioSession, VolumeBackend};
-use crate::zones::{apply_platform_window_traits, create_zone_window, Rect, VolumeTarget, Zone};
+use crate::zones::{Rect, VolumeTarget, Zone};
+#[cfg(not(target_os = "windows"))]
+use crate::zones::{apply_platform_window_traits, create_zone_window};
 use std::path::PathBuf;
 use std::sync::Mutex;
+#[cfg(not(target_os = "windows"))]
+use tauri::{PhysicalPosition, PhysicalSize, Position, Size};
 use tauri::{
-    AppHandle, Emitter, Listener, Manager, PhysicalPosition, PhysicalSize, Position, Size, State,
-    WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Emitter, Listener, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
 mod config;
@@ -65,39 +68,52 @@ fn get_screen_bounds(app: AppHandle) -> ScreenBounds {
 }
 
 fn sync_zone_windows(app: &AppHandle, zones: &[Zone], edit_mode: bool) {
-    let visible_labels: Vec<String> = zones
-        .iter()
-        .filter(|z| z.should_show_window(edit_mode))
-        .map(zones::Zone::window_label)
-        .collect();
-
-    for (label, win) in app.webview_windows() {
-        if label.starts_with("zone-") && !visible_labels.contains(&label) {
-            let _ = win.close();
+    #[cfg(target_os = "windows")]
+    {
+        for (label, win) in app.webview_windows() {
+            if label.starts_with("zone-") {
+                let _ = win.close();
+            }
         }
+        zones::sync_native_highlights(app, zones, edit_mode);
     }
 
-    for zone in zones {
-        if !zone.should_show_window(edit_mode) {
-            continue;
-        }
-        let label = zone.window_label();
-        if let Some(win) = app.get_webview_window(&label) {
-            let _ = win.set_position(Position::Physical(PhysicalPosition::new(
-                zone.rect.x,
-                zone.rect.y,
-            )));
-            let _ = win.set_size(Size::Physical(PhysicalSize::new(
-                zone.rect.width,
-                zone.rect.height,
-            )));
-            let _ = apply_platform_window_traits(&win, edit_mode);
-            let _ = win.show();
-            if edit_mode {
-                let _ = win.set_always_on_top(true);
+    #[cfg(not(target_os = "windows"))]
+    {
+        let visible_labels: Vec<String> = zones
+            .iter()
+            .filter(|z| z.should_show_window(edit_mode))
+            .map(zones::Zone::window_label)
+            .collect();
+
+        for (label, win) in app.webview_windows() {
+            if label.starts_with("zone-") && !visible_labels.contains(&label) {
+                let _ = win.close();
             }
-        } else if let Err(err) = create_zone_window(app, zone, edit_mode) {
-            log::error!("Failed to create window for zone '{}': {err}", zone.name);
+        }
+
+        for zone in zones {
+            if !zone.should_show_window(edit_mode) {
+                continue;
+            }
+            let label = zone.window_label();
+            if let Some(win) = app.get_webview_window(&label) {
+                let _ = win.set_position(Position::Physical(PhysicalPosition::new(
+                    zone.rect.x,
+                    zone.rect.y,
+                )));
+                let _ = win.set_size(Size::Physical(PhysicalSize::new(
+                    zone.rect.width,
+                    zone.rect.height,
+                )));
+                let _ = apply_platform_window_traits(&win, edit_mode);
+                let _ = win.show();
+                if edit_mode {
+                    let _ = win.set_always_on_top(true);
+                }
+            } else if let Err(err) = create_zone_window(app, zone, edit_mode) {
+                log::error!("Failed to create window for zone '{}': {err}", zone.name);
+            }
         }
     }
 }
@@ -288,7 +304,7 @@ fn trigger_osd(
     osd_cfg.enabled = true;
     let vol = with_volume_backend(&state, |b| b.get_volume(&VolumeTarget::Master)).unwrap_or(0.65);
     let muted = with_volume_backend(&state, |b| b.get_mute(&VolumeTarget::Master)).unwrap_or(false);
-    osd::OsdManager::show_volume(&app, &osd_cfg, vol, muted, "Master Volume");
+    osd::OsdManager::show_volume_forced(&app, &osd_cfg, vol, muted, "Master Volume", true);
     Ok(())
 }
 
@@ -306,7 +322,7 @@ fn hide_osd_window(app: AppHandle) {
 
 #[tauri::command]
 fn close_osd_window(app: AppHandle) {
-    osd::OsdManager::close_if_idle(&app, 18_000);
+    osd::OsdManager::close_if_idle(&app, 10_000);
 }
 
 #[tauri::command]
@@ -368,7 +384,7 @@ fn update_zone_rect(
     let mut settings = state.settings.lock().map_err(|e| e.to_string())?;
     let edit_mode = settings.edit_mode;
     let clean_id = zone_id.trim_start_matches("zone-");
-    let matched_zone_id = settings
+    let matched_info = settings
         .zones
         .iter_mut()
         .find(|z| {
@@ -386,27 +402,32 @@ fn update_zone_rect(
                 };
                 zone.shape = zones::ZoneShape::ScreenEdgeStrip { edge, thickness };
             }
+            let show = zone.should_show_window(edit_mode);
 
-            if !from_window.unwrap_or(false) && zone.should_show_window(edit_mode) {
-                if let Some(win) = app.get_webview_window(&zone.window_label()) {
+            #[cfg(not(target_os = "windows"))]
+            if !from_window.unwrap_or(false) && show {
+                let label = zone.window_label();
+                if let Some(win) = app.get_webview_window(&label) {
                     let pos = PhysicalPosition::new(rect.x, rect.y);
                     let size = PhysicalSize::new(rect.width, rect.height);
                     let _ = win.set_position(Position::Physical(pos));
                     let _ = win.set_size(Size::Physical(size));
                 }
             }
-            zone.id.clone()
+            (zone.id.clone(), show)
         });
 
-    if let Some(synced_id) = matched_zone_id {
-        let _ = config::save_config(&settings);
+    if let Some((synced_id, show)) = matched_info {
+        #[cfg(target_os = "windows")]
+        if !from_window.unwrap_or(false) {
+            zones::update_native_highlight_rect(&app, synced_id.clone(), rect, show);
+        }
+
         if let Ok(hook) = state.input_hook.lock() {
             hook.update_zones(settings.zones.clone());
         }
         if from_window.unwrap_or(false) {
             let _ = app.emit("zone-rect-synced", (synced_id, rect));
-        } else {
-            let _ = app.emit("settings-updated", ());
         }
     }
     Ok(())
@@ -724,7 +745,7 @@ fn main() {
         // Reduce WebView2 V8 heap & disable unused background browser features for low RAM usage
         std::env::set_var(
             "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-            "--disable-features=Translate,msSmartScreenProtection --js-flags=--max-old-space-size=48",
+            "--disable-features=Translate,msSmartScreenProtection --js-flags=--max-old-space-size=32",
         );
     }
 

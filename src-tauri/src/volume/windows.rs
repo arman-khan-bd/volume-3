@@ -385,9 +385,8 @@ impl VolumeBackend for WindowsVolumeController {
                     if let Ok(control2) = session.cast::<IAudioSessionControl2>() {
                         let pid = unsafe { control2.GetProcessId().unwrap_or(0) };
                         let matched = target_pid == Some(pid)
-                            || (target_pid.is_none()
-                                && resolve_process_name(pid)
-                                    .is_some_and(|n| n.eq_ignore_ascii_case(app_id.as_str())));
+                            || resolve_process_name(pid)
+                                .is_some_and(|n| n.eq_ignore_ascii_case(app_id.as_str()));
                         if matched {
                             if let Ok(simple_vol) = session.cast::<ISimpleAudioVolume>() {
                                 // SAFETY: Setting mute on target session
@@ -462,7 +461,7 @@ impl VolumeBackend for WindowsVolumeController {
 
         let count = unsafe { session_enum.GetCount().unwrap_or(0) };
         let mut result = Vec::with_capacity(count as usize);
-        let mut seen_pids = HashSet::new();
+        let mut seen_names: HashSet<String> = HashSet::new();
 
         for i in 0..count {
             // SAFETY: Accessing session at index i
@@ -475,7 +474,13 @@ impl VolumeBackend for WindowsVolumeController {
             };
 
             let pid = unsafe { control2.GetProcessId().unwrap_or(0) };
-            if pid == 0 || !seen_pids.insert(pid) {
+            if pid == 0 {
+                continue;
+            }
+
+            let name = resolve_process_name(pid).unwrap_or_else(|| format!("App #{pid}"));
+            let key = name.to_ascii_lowercase();
+            if !seen_names.insert(key) {
                 continue;
             }
 
@@ -490,9 +495,8 @@ impl VolumeBackend for WindowsVolumeController {
                 (v, m)
             };
 
-            let name = resolve_process_name(pid).unwrap_or_else(|| format!("App #{pid}"));
             result.push(AppAudioSession {
-                id: pid.to_string(),
+                id: name.clone(),
                 name,
                 volume: vol,
                 muted,
@@ -537,9 +541,8 @@ impl VolumeBackend for WindowsVolumeController {
             if let Ok(control2) = session.cast::<IAudioSessionControl2>() {
                 let pid = unsafe { control2.GetProcessId().unwrap_or(0) };
                 let matched = target_pid == Some(pid)
-                    || (target_pid.is_none()
-                        && resolve_process_name(pid)
-                            .is_some_and(|n| n.eq_ignore_ascii_case(app_id)));
+                    || resolve_process_name(pid)
+                        .is_some_and(|n| n.eq_ignore_ascii_case(app_id));
                 if matched {
                     if let Ok(simple_vol) = session.cast::<ISimpleAudioVolume>() {
                         // SAFETY: Setting session volume on valid ISimpleAudioVolume with null event context

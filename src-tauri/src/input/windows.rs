@@ -350,10 +350,21 @@ impl WindowsInputHook {
                         } else {
                             OsdConfig::default()
                         };
-                        if let Ok(muted) = backend.get_mute(&zone.target) {
-                            let _ = backend.set_mute(&zone.target, !muted);
-                            if let Ok(vol) = backend.get_volume(&zone.target) {
-                                OsdManager::show_volume(&app, &osd_cfg, vol, !muted, &zone.name);
+                        let (effective_target, target_label) =
+                            match backend.get_mute(&zone.target) {
+                                Ok(_) => (zone.target.clone(), zone.name.as_str()),
+                                Err(_) => (VolumeTarget::Master, "Master Volume"),
+                            };
+                        if let Ok(muted) = backend.get_mute(&effective_target) {
+                            let _ = backend.set_mute(&effective_target, !muted);
+                            if let Ok(vol) = backend.get_volume(&effective_target) {
+                                OsdManager::show_volume(
+                                    &app,
+                                    &osd_cfg,
+                                    vol,
+                                    !muted,
+                                    target_label,
+                                );
                             }
                         }
                     }
@@ -420,7 +431,29 @@ impl WindowsInputHook {
                         ref t => t.clone(),
                     };
 
-                    if let Ok(curr_vol) = backend.get_volume(&target) {
+                    let (effective_target, curr_vol, display_name) =
+                        match backend.get_volume(&target) {
+                            Ok(v) => (target, v, zone.name.as_str()),
+                            Err(err) => {
+                                if matches!(zone.target, VolumeTarget::Master | VolumeTarget::Mic) {
+                                    log::warn!(
+                                        "Worker failed to query volume for zone '{}': {err}",
+                                        zone.name
+                                    );
+                                    continue;
+                                }
+                                // App session missing/closed -> fall back cleanly to Master Volume
+                                match backend.get_volume(&VolumeTarget::Master) {
+                                    Ok(v) => (VolumeTarget::Master, v, "Master Volume"),
+                                    Err(m_err) => {
+                                        log::warn!("Worker failed Master fallback: {m_err}");
+                                        continue;
+                                    }
+                                }
+                            }
+                        };
+
+                    {
                         let target_vol =
                             calculate_new_volume(curr_vol, step, is_up, zone.invert, 1.0);
                         let time_cap = state
@@ -437,7 +470,7 @@ impl WindowsInputHook {
                             time_cap,
                         );
 
-                        if let Err(err) = backend.set_volume(&target, final_vol) {
+                        if let Err(err) = backend.set_volume(&effective_target, final_vol) {
                             log::warn!(
                                 "Worker failed to set volume for zone '{}': {err}",
                                 zone.name
@@ -462,7 +495,7 @@ impl WindowsInputHook {
                                 .unwrap_or_default();
 
                             // Show OSD feedback
-                            OsdManager::show_volume(&app, &osd_cfg, final_vol, false, &zone.name);
+                            OsdManager::show_volume(&app, &osd_cfg, final_vol, false, display_name);
                         }
                     }
                 }

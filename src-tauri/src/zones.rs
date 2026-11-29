@@ -580,6 +580,203 @@ pub fn create_zone_window(
     Ok(window)
 }
 
+#[cfg(target_os = "windows")]
+mod native_highlight {
+    use super::{Rect, Zone};
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    use tauri::AppHandle;
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{
+        BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, FrameRect, InvalidateRect,
+        HGDIOBJ, PAINTSTRUCT,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, LoadCursorW,
+        RegisterClassW, SetLayeredWindowAttributes, SetWindowPos, HWND_TOPMOST, IDC_ARROW,
+        LWA_ALPHA, SWP_NOACTIVATE, SWP_SHOWWINDOW, WM_ERASEBKGND, WM_PAINT, WNDCLASSW,
+        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+        WS_POPUP,
+    };
+
+    const HIGHLIGHT_CLASS: PCWSTR = w!("V3ZoneHighlight");
+
+    static HIGHLIGHTS: OnceLock<Mutex<HashMap<String, isize>>> = OnceLock::new();
+    static CLASS_REGISTERED: OnceLock<bool> = OnceLock::new();
+
+    fn highlights_map() -> &'static Mutex<HashMap<String, isize>> {
+        HIGHLIGHTS.get_or_init(|| Mutex::new(HashMap::new()))
+    }
+
+    unsafe extern "system" fn highlight_wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        w_param: WPARAM,
+        l_param: LPARAM,
+    ) -> LRESULT {
+        match msg {
+            WM_PAINT => {
+                let mut ps = PAINTSTRUCT::default();
+                let hdc = BeginPaint(hwnd, &mut ps);
+                let mut rc = RECT::default();
+                if GetClientRect(hwnd, &mut rc).is_ok() {
+                    // Sky blue fill + crisp bright #38bdf8 border (COLORREF = 0x00BBGGRR)
+                    let fill_brush = CreateSolidBrush(COLORREF(0x00C88218));
+                    let border_brush = CreateSolidBrush(COLORREF(0x00F8BD38));
+                    let _ = FillRect(hdc, &rc, fill_brush);
+                    let _ = FrameRect(hdc, &rc, border_brush);
+                    let mut inner = rc;
+                    inner.left += 1;
+                    inner.top += 1;
+                    inner.right -= 1;
+                    inner.bottom -= 1;
+                    if inner.right > inner.left && inner.bottom > inner.top {
+                        let _ = FrameRect(hdc, &inner, border_brush);
+                    }
+                    let _ = DeleteObject(HGDIOBJ(fill_brush.0));
+                    let _ = DeleteObject(HGDIOBJ(border_brush.0));
+                }
+                let _ = EndPaint(hwnd, &ps);
+                LRESULT(0)
+            }
+            WM_ERASEBKGND => LRESULT(1),
+            _ => DefWindowProcW(hwnd, msg, w_param, l_param),
+        }
+    }
+
+    fn ensure_class_registered() {
+        let _ = CLASS_REGISTERED.get_or_init(|| unsafe {
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(highlight_wnd_proc),
+                hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+                lpszClassName: HIGHLIGHT_CLASS,
+                ..Default::default()
+            };
+            RegisterClassW(&wc) != 0
+        });
+    }
+
+    unsafe fn create_or_update_hwnd(map: &mut HashMap<String, isize>, id: &str, rect: Rect) {
+        ensure_class_registered();
+        let w = (rect.width as i32).max(16);
+        let h = (rect.height as i32).max(16);
+
+        if let Some(&raw_hwnd) = map.get(id) {
+            let hwnd = HWND(raw_hwnd as *mut _);
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                rect.x,
+                rect.y,
+                w,
+                h,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+            let _ = InvalidateRect(Some(hwnd), None, true);
+            return;
+        }
+
+        let ex_style = WS_EX_LAYERED
+            | WS_EX_TRANSPARENT
+            | WS_EX_TOOLWINDOW
+            | WS_EX_TOPMOST
+            | WS_EX_NOACTIVATE;
+        if let Ok(hwnd) = CreateWindowExW(
+            ex_style,
+            HIGHLIGHT_CLASS,
+            PCWSTR::null(),
+            WS_POPUP,
+            rect.x,
+            rect.y,
+            w,
+            h,
+            None,
+            None,
+            None,
+            None,
+        ) {
+            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 115, LWA_ALPHA);
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                rect.x,
+                rect.y,
+                w,
+                h,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+            let _ = InvalidateRect(Some(hwnd), None, true);
+            map.insert(id.to_string(), hwnd.0 as isize);
+        }
+    }
+
+    pub fn sync(app: &AppHandle, zones: &[Zone], edit_mode: bool) {
+        let items: Vec<(String, Rect)> = zones
+            .iter()
+            .filter(|z| z.should_show_window(edit_mode))
+            .map(|z| (z.id.clone(), z.rect))
+            .collect();
+
+        let _ = app.run_on_main_thread(move || {
+            let Ok(mut map) = highlights_map().lock() else {
+                return;
+            };
+            let active_ids: Vec<String> = items.iter().map(|(id, _)| id.clone()).collect();
+            let to_remove: Vec<String> = map
+                .keys()
+                .filter(|k| !active_ids.contains(k))
+                .cloned()
+                .collect();
+            for id in to_remove {
+                if let Some(raw_hwnd) = map.remove(&id) {
+                    // SAFETY: HWND created on UI main thread for this overlay
+                    unsafe {
+                        let _ = DestroyWindow(HWND(raw_hwnd as *mut _));
+                    }
+                }
+            }
+            for (id, rect) in items {
+                // SAFETY: Creating/updating lightweight click-through highlight on UI main thread
+                unsafe {
+                    create_or_update_hwnd(&mut map, &id, rect);
+                }
+            }
+        });
+    }
+
+    pub fn update_rect(app: &AppHandle, id: String, rect: Rect, show: bool) {
+        let _ = app.run_on_main_thread(move || {
+            let Ok(mut map) = highlights_map().lock() else {
+                return;
+            };
+            if !show {
+                if let Some(raw_hwnd) = map.remove(&id) {
+                    unsafe {
+                        let _ = DestroyWindow(HWND(raw_hwnd as *mut _));
+                    }
+                }
+                return;
+            }
+            unsafe {
+                create_or_update_hwnd(&mut map, &id, rect);
+            }
+        });
+    }
+}
+
+/// Synchronizes native lightweight click-through zone highlights on Windows.
+#[cfg(target_os = "windows")]
+pub fn sync_native_highlights(app: &AppHandle, zones: &[Zone], edit_mode: bool) {
+    native_highlight::sync(app, zones, edit_mode);
+}
+
+/// Moves/resizes a single native zone highlight immediately on the main UI thread.
+#[cfg(target_os = "windows")]
+pub fn update_native_highlight_rect(app: &AppHandle, zone_id: String, rect: Rect, show: bool) {
+    native_highlight::update_rect(app, zone_id, rect, show);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

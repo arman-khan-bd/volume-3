@@ -591,10 +591,10 @@ function initOsdView() {
       }, 240);
     }, dur);
 
-    // Unload idle OSD WebView2 renderer after 20s inactivity to keep background RAM minimal
+    // Unload idle OSD WebView2 renderer after 10s inactivity to keep background RAM minimal
     idleCloseTimer = window.setTimeout(() => {
       invoke("close_osd_window").catch(() => {});
-    }, dur + 20000);
+    }, dur + 10000);
   };
 
   listen<OsdPayload>("osd-show", (evt) => {
@@ -1706,16 +1706,23 @@ async function initSettingsView() {
     }
   }
 
+  let selfSavingCount = 0;
+
   async function save() {
     if (!settings) return;
     const activeProf = settings.profiles.find((p) => p.id === settings!.active_profile_id);
     if (activeProf) {
       activeProf.zones = JSON.parse(JSON.stringify(settings.zones));
     }
+    selfSavingCount++;
     try {
       await invoke("save_settings", { newSettings: settings });
     } catch (err) {
       console.error("Failed to save settings:", err);
+    } finally {
+      window.setTimeout(() => {
+        selfSavingCount = Math.max(0, selfSavingCount - 1);
+      }, 200);
     }
     renderHeader();
     renderQuickStart();
@@ -1898,13 +1905,25 @@ async function initSettingsView() {
           }
         });
       }
+      const curAppTarget = (z.target as { kind: "app"; target: string }).target;
+      let matchedApp = false;
       audioApps.forEach((a) => {
         const opt = document.createElement("option");
         opt.value = a.id;
         opt.textContent = `${a.name} (${Math.round(a.volume * 100)}%)`;
-        opt.selected = (z.target as { kind: "app"; target: string }).target === a.id;
+        if (curAppTarget === a.id || curAppTarget.toLowerCase() === a.name.toLowerCase()) {
+          opt.selected = true;
+          matchedApp = true;
+        }
         appSel.appendChild(opt);
       });
+      if (!matchedApp && curAppTarget) {
+        const opt = document.createElement("option");
+        opt.value = curAppTarget;
+        opt.textContent = `${curAppTarget} (Offline / Fallback to Master)`;
+        opt.selected = true;
+        appSel.appendChild(opt);
+      }
     } else {
       appGroup.style.display = "none";
     }
@@ -2022,6 +2041,16 @@ async function initSettingsView() {
         settings!.osd.theme = t.id;
         renderOsdStudio();
         await save();
+        try {
+          await invoke("trigger_osd", {
+            theme: settings!.osd.theme,
+            position: settings!.osd.position,
+            accentColor: settings!.osd.accent_color || "#38bdf8",
+            scale: settings!.osd.scale || 1.0,
+          });
+        } catch (err) {
+          console.error("Failed to preview OSD:", err);
+        }
       });
       themesGrid.appendChild(card);
     });
@@ -2337,9 +2366,6 @@ async function initSettingsView() {
     renderInspector();
     renderQuickStart();
     renderHeader();
-    try {
-      await invoke("update_zone_rect", { zoneId: z.id, rect: z.rect, fromWindow: false });
-    } catch {}
     await save();
   }
 
@@ -2852,7 +2878,10 @@ async function initSettingsView() {
         accentColor: settings.osd.accent_color || "#38bdf8",
         scale: settings.osd.scale || 1.0,
       });
-    } catch {}
+    } catch (err) {
+      console.error("Failed to show OSD popup:", err);
+      alert(`Could not show popup: ${err}`);
+    }
   };
   document.getElementById("test-osd-btn")?.addEventListener("click", fireOsdPreview);
   document.getElementById("quick-test-osd-btn")?.addEventListener("click", fireOsdPreview);
@@ -3061,8 +3090,12 @@ async function initSettingsView() {
   }).catch(() => {});
 
   listen("settings-updated", async () => {
+    if (selfSavingCount > 0) return;
     try {
       settings = await invoke<Settings>("get_settings");
+      settings.zones.forEach((z) => {
+        activeZoneEdge[z.id] = detectEdge(z);
+      });
       renderHeader();
       renderQuickStart();
       renderZonePills();
