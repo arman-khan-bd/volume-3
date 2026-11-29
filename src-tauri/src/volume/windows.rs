@@ -541,8 +541,7 @@ impl VolumeBackend for WindowsVolumeController {
             if let Ok(control2) = session.cast::<IAudioSessionControl2>() {
                 let pid = unsafe { control2.GetProcessId().unwrap_or(0) };
                 let matched = target_pid == Some(pid)
-                    || resolve_process_name(pid)
-                        .is_some_and(|n| n.eq_ignore_ascii_case(app_id));
+                    || resolve_process_name(pid).is_some_and(|n| n.eq_ignore_ascii_case(app_id));
                 if matched {
                     if let Ok(simple_vol) = session.cast::<ISimpleAudioVolume>() {
                         // SAFETY: Setting session volume on valid ISimpleAudioVolume with null event context

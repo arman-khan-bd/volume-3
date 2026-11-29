@@ -350,21 +350,15 @@ impl WindowsInputHook {
                         } else {
                             OsdConfig::default()
                         };
-                        let (effective_target, target_label) =
-                            match backend.get_mute(&zone.target) {
-                                Ok(_) => (zone.target.clone(), zone.name.as_str()),
-                                Err(_) => (VolumeTarget::Master, "Master Volume"),
-                            };
+                        let (effective_target, target_label) = match backend.get_mute(&zone.target)
+                        {
+                            Ok(_) => (zone.target.clone(), zone.name.as_str()),
+                            Err(_) => (VolumeTarget::Master, "Master Volume"),
+                        };
                         if let Ok(muted) = backend.get_mute(&effective_target) {
                             let _ = backend.set_mute(&effective_target, !muted);
                             if let Ok(vol) = backend.get_volume(&effective_target) {
-                                OsdManager::show_volume(
-                                    &app,
-                                    &osd_cfg,
-                                    vol,
-                                    !muted,
-                                    target_label,
-                                );
+                                OsdManager::show_volume(&app, &osd_cfg, vol, !muted, target_label);
                             }
                         }
                     }

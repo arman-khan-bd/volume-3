@@ -593,11 +593,10 @@ mod native_highlight {
         HGDIOBJ, PAINTSTRUCT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, LoadCursorW,
-        RegisterClassW, SetLayeredWindowAttributes, SetWindowPos, HWND_TOPMOST, IDC_ARROW,
-        LWA_ALPHA, SWP_NOACTIVATE, SWP_SHOWWINDOW, WM_ERASEBKGND, WM_PAINT, WNDCLASSW,
-        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
-        WS_POPUP,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, LoadCursorW, RegisterClassW,
+        SetLayeredWindowAttributes, SetWindowPos, HWND_TOPMOST, IDC_ARROW, LWA_ALPHA,
+        SWP_NOACTIVATE, SWP_SHOWWINDOW, WM_ERASEBKGND, WM_PAINT, WNDCLASSW, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
     };
 
     const HIGHLIGHT_CLASS: PCWSTR = w!("V3ZoneHighlight");
@@ -677,11 +676,8 @@ mod native_highlight {
             return;
         }
 
-        let ex_style = WS_EX_LAYERED
-            | WS_EX_TRANSPARENT
-            | WS_EX_TOOLWINDOW
-            | WS_EX_TOPMOST
-            | WS_EX_NOACTIVATE;
+        let ex_style =
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
         if let Ok(hwnd) = CreateWindowExW(
             ex_style,
             HIGHLIGHT_CLASS,

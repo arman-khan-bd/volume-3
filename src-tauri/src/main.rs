@@ -3,16 +3,16 @@
 use crate::config::Settings;
 use crate::input::InputHook;
 use crate::volume::{AppAudioSession, VolumeBackend};
-use crate::zones::{Rect, VolumeTarget, Zone};
 #[cfg(not(target_os = "windows"))]
 use crate::zones::{apply_platform_window_traits, create_zone_window};
+use crate::zones::{Rect, VolumeTarget, Zone};
 use std::path::PathBuf;
 use std::sync::Mutex;
-#[cfg(not(target_os = "windows"))]
-use tauri::{PhysicalPosition, PhysicalSize, Position, Size};
 use tauri::{
     AppHandle, Emitter, Listener, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
+#[cfg(not(target_os = "windows"))]
+use tauri::{PhysicalPosition, PhysicalSize, Position, Size};
 
 mod config;
 mod hotkeys;
