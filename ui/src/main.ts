@@ -961,9 +961,9 @@ async function initSettingsView() {
 
         <div class="v2-top-actions">
           <button class="btn btn-sm" id="top-zones-toggle-btn" title="Turn all scroll areas on or off">Areas: ON</button>
-          <button class="edit-mode-pill" id="header-edit-pill" title="Show & drag areas on screen (Ctrl+Alt+V)">
+          <button class="edit-mode-pill" id="header-show-area-pill" title="Show or hide a glow highlight over your scroll area">
             <span class="pill-dot"></span>
-            <span id="header-edit-label">Edit on Screen</span>
+            <span id="header-show-area-label">Show Area: OFF</span>
           </button>
           <button class="btn btn-sm" id="theme-btn" title="Switch Light / Dark look">☀️</button>
         </div>
@@ -1050,13 +1050,6 @@ async function initSettingsView() {
                     <span class="area-desc">Vertical strip on right</span>
                   </div>
                 </button>
-                <button type="button" class="btn-area-select" data-quick-edge="center" style="grid-column: 1 / span 2;">
-                  <span>🔲</span>
-                  <div>
-                    <span class="area-name">Floating Box (Drag Anywhere)</span>
-                    <span class="area-desc">Places a movable box on screen you can drag & resize freely</span>
-                  </div>
-                </button>
               </div>
             </div>
 
@@ -1069,6 +1062,13 @@ async function initSettingsView() {
                   <span class="switch-label-sub">Turn all scroll areas on or off</span>
                 </div>
                 <input type="checkbox" class="toggle-switch" id="q-zones-enabled" checked />
+              </div>
+              <div class="switch-row">
+                <div>
+                  <span class="switch-label-title">Show Where Area Is on Screen</span>
+                  <span class="switch-label-sub">Lights up your active scroll area (clicks still pass through)</span>
+                </div>
+                <input type="checkbox" class="toggle-switch" id="q-show-area" />
               </div>
               <div class="switch-row">
                 <div>
@@ -1108,7 +1108,7 @@ async function initSettingsView() {
             <div class="panel-header">
               <div>
                 <h2 class="panel-title">Scroll Areas</h2>
-                <p class="panel-subtitle">Choose screen edge or floating box, resize it, and pick what it controls.</p>
+                <p class="panel-subtitle">Choose screen position (Taskbar, Top, Left, or Right), set height & width, and test.</p>
               </div>
               <div style="display: flex; gap: 6px;">
                 <button class="btn btn-sm btn-primary" id="add-zone-btn">+ New Area</button>
@@ -1141,7 +1141,7 @@ async function initSettingsView() {
                     <div class="mini-zone-edge edge-top" data-target-edge="top">Top</div>
                     <div class="mini-screen-middle">
                       <div class="mini-zone-edge edge-left" data-target-edge="left">Left</div>
-                      <div class="mini-zone-center" data-target-edge="center">Float</div>
+                      <div style="flex: 1;"></div>
                       <div class="mini-zone-edge edge-right" data-target-edge="right">Right</div>
                     </div>
                     <div class="mini-zone-edge edge-bottom" data-target-edge="bottom">⊞ Taskbar</div>
@@ -1163,45 +1163,46 @@ async function initSettingsView() {
                     <button type="button" class="btn-area-select" data-edge="right">
                       <span>➡️</span><div><span class="area-name">Right Edge</span><span class="area-desc">Right strip</span></div>
                     </button>
-                    <button type="button" class="btn-area-select" data-edge="center" style="grid-column: 1 / span 2;">
-                      <span>🔲</span><div><span class="area-name">Floating Box (Movable)</span><span class="area-desc">Drag & place anywhere on screen</span></div>
-                    </button>
                   </div>
                 </div>
               </div>
 
               <div class="dimension-sliders-box" style="margin-bottom: 12px;">
+                <div class="switch-row" style="margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border-subtle);">
+                  <div>
+                    <span class="switch-label-title">Show Where This Area Is on Screen</span>
+                    <span class="switch-label-sub">Draw a glowing highlight over this area while adjusting size (clicks pass through)</span>
+                  </div>
+                  <input type="checkbox" class="toggle-switch" id="z-show-area" />
+                </div>
+
                 <div style="margin-bottom: 10px;">
                   <div class="slider-header">
-                    <label>Height / Thickness: <strong id="height-val-display" style="color: var(--accent);">48px</strong></label>
-                    <input type="number" class="form-control number-compact" id="z-h" min="10" max="900" />
+                    <label>Height: <strong id="height-val-display" style="color: var(--accent);">48px</strong></label>
+                    <input type="number" class="form-control number-compact" id="z-h" min="16" max="4320" />
                   </div>
-                  <input type="range" class="vol-slider" style="width: 100%;" id="z-height-slider" min="12" max="160" />
+                  <input type="range" class="vol-slider" style="width: 100%;" id="z-height-slider" min="16" max="1080" />
                   <div class="quick-chips-row">
                     <span class="quick-chip" data-set-height="taskbar">Taskbar Auto</span>
-                    <span class="quick-chip" data-set-height="30">Slim (30px)</span>
-                    <span class="quick-chip" data-set-height="56">Medium (56px)</span>
-                    <span class="quick-chip" data-set-height="90">Tall (90px)</span>
+                    <span class="quick-chip" data-set-height="36">Slim (36px)</span>
+                    <span class="quick-chip" data-set-height="72">Medium (72px)</span>
+                    <span class="quick-chip" data-set-height="half">Half (50%)</span>
+                    <span class="quick-chip" data-set-height="full">Full Height (100%)</span>
                   </div>
                 </div>
 
                 <div>
                   <div class="slider-header">
-                    <label>Width / Length: <strong id="width-val-display" style="color: var(--accent);">100%</strong></label>
-                    <input type="number" class="form-control number-compact" id="z-w" min="40" max="7680" />
+                    <label>Width: <strong id="width-val-display" style="color: var(--accent);">100%</strong></label>
+                    <input type="number" class="form-control number-compact" id="z-w" min="16" max="7680" />
                   </div>
-                  <input type="range" class="vol-slider" style="width: 100%;" id="z-width-slider" min="100" max="1920" />
+                  <input type="range" class="vol-slider" style="width: 100%;" id="z-width-slider" min="16" max="1920" />
                   <div class="quick-chips-row">
-                    <span class="quick-chip" data-set-width="full">Full Width (100%)</span>
+                    <span class="quick-chip" data-set-width="36">Slim (36px)</span>
+                    <span class="quick-chip" data-set-width="80">Medium (80px)</span>
                     <span class="quick-chip" data-set-width="half">Half (50%)</span>
-                    <span class="quick-chip" data-set-width="600">Medium (600px)</span>
-                    <span class="quick-chip" data-set-width="380">Compact (380px)</span>
+                    <span class="quick-chip" data-set-width="full">Full Width (100%)</span>
                   </div>
-                </div>
-
-                <div style="margin-top: 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-                  <span style="font-size: 11px; color: var(--text-secondary);">Need to move a floating area?</span>
-                  <button type="button" class="btn btn-sm btn-primary" id="z-drag-screen-btn">✋ Move / Resize on Screen</button>
                 </div>
               </div>
 
@@ -1604,6 +1605,7 @@ async function initSettingsView() {
 
   let settings: Settings | null = null;
   let selectedZoneIndex = 0;
+  const activeZoneEdge: Record<string, ScreenEdge> = {};
   let audioApps: AppAudioSession[] = [];
   let screenBounds: ScreenBounds = {
     x: 0,
@@ -1675,12 +1677,19 @@ async function initSettingsView() {
     try {
       await refreshScreenBounds();
       settings = await invoke<Settings>("get_settings");
+      if (settings.edit_mode) {
+        settings.edit_mode = false;
+        try { await invoke("set_edit_mode", { enabled: false }); } catch {}
+      }
       if (selectedZoneIndex >= settings.zones.length) {
         selectedZoneIndex = Math.max(0, settings.zones.length - 1);
       }
       if (settings.zones.some((z) => z.target.kind === "app")) {
         await ensureAudioAppsLoaded();
       }
+      settings.zones.forEach((z) => {
+        activeZoneEdge[z.id] = detectEdge(z);
+      });
 
       renderHeader();
       renderQuickStart();
@@ -1712,18 +1721,25 @@ async function initSettingsView() {
     renderQuickStart();
   }
 
+  function isAreaHighlighted(): boolean {
+    if (!settings) return false;
+    const z = settings.zones[selectedZoneIndex] || settings.zones[0];
+    return z ? z.visual_mode !== "invisible" : false;
+  }
+
   function renderHeader() {
     if (!settings) return;
-    const editPill = document.getElementById("header-edit-pill");
-    const editLabel = document.getElementById("header-edit-label");
+    const showPill = document.getElementById("header-show-area-pill");
+    const showLabel = document.getElementById("header-show-area-label");
     const topZonesBtn = document.getElementById("top-zones-toggle-btn");
     const sidebarStatus = document.getElementById("sidebar-zone-status");
 
     const enabledCount = settings.zones.filter((z) => z.enabled).length;
+    const highlighted = isAreaHighlighted();
 
-    if (editPill && editLabel) {
-      editPill.classList.toggle("active", settings.edit_mode);
-      editLabel.textContent = settings.edit_mode ? "Done Editing" : "Edit on Screen";
+    if (showPill && showLabel) {
+      showPill.classList.toggle("active", highlighted);
+      showLabel.textContent = highlighted ? "Show Area: ON" : "Show Area: OFF";
     }
     if (topZonesBtn) {
       topZonesBtn.textContent = enabledCount > 0 ? "Areas: ON" : "Areas: OFF";
@@ -1735,31 +1751,43 @@ async function initSettingsView() {
     }
   }
 
-  function detectEdge(z: ZoneConfig): string {
+  function detectEdge(z: ZoneConfig): ScreenEdge {
     const sx = screenBounds.x;
     const sy = screenBounds.y;
     const sw = screenBounds.width;
     const sh = screenBounds.height;
-    const scale = screenBounds.scale_factor || 1;
 
-    if (z.rect.y >= sy + sh - Math.round(160 * scale) && z.rect.width >= sw * 0.65) return "bottom";
-    if (z.rect.y <= sy + Math.round(50 * scale) && z.rect.width >= sw * 0.65) return "top";
-    if (z.rect.x <= sx + Math.round(50 * scale) && z.rect.height >= sh * 0.65) return "left";
-    if (z.rect.x >= sx + sw - Math.round(160 * scale) && z.rect.height >= sh * 0.65) return "right";
-    return "center";
+    const isHorizontal = z.rect.width >= z.rect.height;
+    if (isHorizontal) {
+      const distTop = Math.abs(z.rect.y - sy);
+      const distBottom = Math.abs((z.rect.y + z.rect.height) - (sy + sh));
+      return distTop < distBottom ? "top" : "bottom";
+    }
+    const distLeft = Math.abs(z.rect.x - sx);
+    const distRight = Math.abs((z.rect.x + z.rect.width) - (sx + sw));
+    return distLeft <= distRight ? "left" : "right";
+  }
+
+  function getZoneEdge(z: ZoneConfig): ScreenEdge {
+    if (!activeZoneEdge[z.id]) {
+      activeZoneEdge[z.id] = detectEdge(z);
+    }
+    return activeZoneEdge[z.id];
   }
 
   function renderQuickStart() {
     if (!settings) return;
     const anyOn = settings.zones.some((z) => z.enabled);
     const qZones = document.getElementById("q-zones-enabled") as HTMLInputElement | null;
+    const qShow = document.getElementById("q-show-area") as HTMLInputElement | null;
     const qOsd = document.getElementById("q-osd-enabled") as HTMLInputElement | null;
 
     if (qZones) qZones.checked = anyOn;
+    if (qShow) qShow.checked = isAreaHighlighted();
     if (qOsd) qOsd.checked = settings.osd?.enabled ?? true;
 
     const firstZone = settings.zones[selectedZoneIndex] || settings.zones[0];
-    const activeEdge = firstZone ? detectEdge(firstZone) : "";
+    const activeEdge = firstZone ? getZoneEdge(firstZone) : "";
     document.querySelectorAll("[data-quick-edge]").forEach((btn) => {
       const edge = (btn as HTMLElement).dataset.quickEdge;
       btn.classList.toggle("active", edge === activeEdge);
@@ -1825,6 +1853,8 @@ async function initSettingsView() {
         selectedZoneIndex = idx;
         renderZonePills();
         renderInspector();
+        renderHeader();
+        renderQuickStart();
       });
       container.appendChild(pill);
     });
@@ -1885,19 +1915,22 @@ async function initSettingsView() {
     (document.getElementById("z-h") as HTMLInputElement).value = `${z.rect.height}`;
 
     const sw = screenBounds.width;
-    const currentEdge = detectEdge(z);
+    const sh = screenBounds.height;
+    const currentEdge = getZoneEdge(z);
 
     const badge = document.getElementById("active-edge-badge");
     if (badge) {
       badge.textContent =
         currentEdge === "bottom" ? "Taskbar (Bottom)"
         : currentEdge === "top" ? "Top Bar"
-        : currentEdge === "left" ? "Left Strip"
-        : currentEdge === "right" ? "Right Strip"
-        : "Floating";
+        : currentEdge === "left" ? "Left Edge"
+        : "Right Edge";
     }
 
-    document.querySelectorAll(".mini-zone-edge, .mini-zone-center").forEach((el) => {
+    const zShow = document.getElementById("z-show-area") as HTMLInputElement | null;
+    if (zShow) zShow.checked = z.visual_mode !== "invisible";
+
+    document.querySelectorAll(".mini-zone-edge").forEach((el) => {
       el.classList.toggle("active", (el as HTMLElement).dataset.targetEdge === currentEdge);
     });
     document.querySelectorAll(".btn-area-select[data-edge]").forEach((btn) => {
@@ -1906,15 +1939,18 @@ async function initSettingsView() {
 
     const hSlider = document.getElementById("z-height-slider") as HTMLInputElement;
     if (hSlider) {
-      hSlider.max = `${Math.max(160, Math.min(400, z.rect.height + 40))}`;
-      hSlider.value = `${Math.max(12, z.rect.height)}`;
+      hSlider.min = "16";
+      hSlider.max = `${sh}`;
+      hSlider.value = `${Math.min(sh, Math.max(16, z.rect.height))}`;
     }
-    document.getElementById("height-val-display")!.textContent = `${z.rect.height}px`;
+    document.getElementById("height-val-display")!.textContent =
+      z.rect.height >= sh - 12 ? "100% (Full Height)" : `${z.rect.height}px`;
 
     const wSlider = document.getElementById("z-width-slider") as HTMLInputElement;
     if (wSlider) {
+      wSlider.min = "16";
       wSlider.max = `${sw}`;
-      wSlider.value = `${Math.min(sw, Math.max(100, z.rect.width))}`;
+      wSlider.value = `${Math.min(sw, Math.max(16, z.rect.width))}`;
     }
     document.getElementById("width-val-display")!.textContent =
       z.rect.width >= sw - 12 ? "100% (Full Width)" : `${z.rect.width}px`;
@@ -2161,9 +2197,52 @@ async function initSettingsView() {
     await syncAutostartUI();
   }
 
-  // Apply Area Edge (bottom taskbar, top, left, right, center floating) using physical screenBounds
-  async function applyAreaEdge(edge: string, targetZoneIndex?: number) {
+  function alignRectToEdge(edge: ScreenEdge, w: number, h: number): Rect {
+    const sx = screenBounds.x;
+    const sy = screenBounds.y;
+    const sw = screenBounds.width;
+    const sh = screenBounds.height;
+    const clampedW = Math.max(16, Math.min(sw, Math.round(w)));
+    const clampedH = Math.max(16, Math.min(sh, Math.round(h)));
+
+    if (edge === "bottom") {
+      return {
+        x: sx + Math.max(0, Math.round((sw - clampedW) / 2)),
+        y: sy + sh - clampedH,
+        width: clampedW,
+        height: clampedH,
+      };
+    }
+    if (edge === "top") {
+      return {
+        x: sx + Math.max(0, Math.round((sw - clampedW) / 2)),
+        y: sy,
+        width: clampedW,
+        height: clampedH,
+      };
+    }
+    if (edge === "left") {
+      return {
+        x: sx,
+        y: sy + Math.max(0, Math.round((sh - clampedH) / 2)),
+        width: clampedW,
+        height: clampedH,
+      };
+    }
+    return {
+      x: sx + sw - clampedW,
+      y: sy + Math.max(0, Math.round((sh - clampedH) / 2)),
+      width: clampedW,
+      height: clampedH,
+    };
+  }
+
+  // Apply Area Edge (bottom taskbar, top, left, right) with physical screen coordinates
+  async function applyAreaEdge(edgeRaw: string, targetZoneIndex?: number) {
     if (!settings) return;
+    const edge: ScreenEdge =
+      edgeRaw === "top" || edgeRaw === "left" || edgeRaw === "right" ? edgeRaw : "bottom";
+
     await refreshScreenBounds();
     const sx = screenBounds.x;
     const sy = screenBounds.y;
@@ -2180,7 +2259,7 @@ async function initSettingsView() {
         rect: { x: sx, y: sy + sh - defaultTaskbarH, width: sw, height: defaultTaskbarH },
         shape: { type: "rectangle" },
         visual_mode: "invisible",
-        opacity: 0.25,
+        opacity: 0.3,
         target: { kind: "master" },
         step: 2,
         acceleration: false,
@@ -2202,99 +2281,66 @@ async function initSettingsView() {
 
     const idx = targetZoneIndex ?? selectedZoneIndex;
     const z = settings.zones[idx] || settings.zones[0];
-    const prevEdge = detectEdge(z);
+    const prevEdge = getZoneEdge(z);
+    const keepHighlight = z.visual_mode !== "invisible";
+
+    const defaultTopH = Math.round(36 * scale);
+    const defaultSideW = Math.round(36 * scale);
+
+    let nextW = z.rect.width;
+    let nextH = z.rect.height;
 
     if (edge === "bottom") {
-      const h =
-        prevEdge === "bottom"
-          ? Math.max(24, Math.min(Math.round(140 * scale), z.rect.height || defaultTaskbarH))
-          : defaultTaskbarH;
-      z.rect = { x: sx, y: sy + sh - h, width: sw, height: h };
-      z.shape = { type: "rectangle" };
-      z.visual_mode = "invisible";
-      z.pulse_tint = false;
-      if (z.name.includes("Zone") || z.name.includes("Top") || z.name.includes("Left") || z.name.includes("Right") || z.name.includes("Floating")) {
+      if (prevEdge !== "bottom") {
+        nextW = sw;
+        nextH = defaultTaskbarH;
+      }
+      if (z.name.includes("Zone") || z.name.includes("Top") || z.name.includes("Left") || z.name.includes("Right") || z.name.includes("Floating") || z.name.includes("Area")) {
         z.name = "Windows Taskbar";
       }
     } else if (edge === "top") {
-      const defaultTopH = Math.round(32 * scale);
-      const h =
-        prevEdge === "top"
-          ? Math.max(20, Math.min(Math.round(100 * scale), z.rect.height || defaultTopH))
-          : defaultTopH;
-      z.rect = { x: sx, y: sy, width: sw, height: h };
-      z.shape = { type: "rectangle" };
-      z.visual_mode = "invisible";
-      z.pulse_tint = false;
-      if (z.name.includes("Taskbar") || z.name.includes("Left") || z.name.includes("Right") || z.name.includes("Floating")) {
-        z.name = "Screen Top Bar";
+      if (prevEdge !== "top") {
+        nextW = sw;
+        nextH = defaultTopH;
+      }
+      if (z.name.includes("Taskbar") || z.name.includes("Left") || z.name.includes("Right") || z.name.includes("Floating") || z.name.includes("Area")) {
+        z.name = "Top Screen Edge";
       }
     } else if (edge === "left") {
-      const defaultEdgeW = Math.round(32 * scale);
-      const w =
-        prevEdge === "left"
-          ? Math.max(16, Math.min(Math.round(100 * scale), z.rect.width || defaultEdgeW))
-          : defaultEdgeW;
-      z.rect = { x: sx, y: sy, width: w, height: sh };
-      z.shape = { type: "rectangle" };
-      z.visual_mode = "invisible";
-      z.pulse_tint = false;
-      if (z.name.includes("Taskbar") || z.name.includes("Top") || z.name.includes("Right") || z.name.includes("Floating")) {
-        z.name = "Left Edge Strip";
+      if (prevEdge !== "left") {
+        nextW = defaultSideW;
+        nextH = sh;
+      }
+      if (z.name.includes("Taskbar") || z.name.includes("Top") || z.name.includes("Right") || z.name.includes("Floating") || z.name.includes("Area")) {
+        z.name = "Left Screen Edge";
       }
     } else if (edge === "right") {
-      const defaultEdgeW = Math.round(32 * scale);
-      const w =
-        prevEdge === "right"
-          ? Math.max(16, Math.min(Math.round(100 * scale), z.rect.width || defaultEdgeW))
-          : defaultEdgeW;
-      z.rect = { x: sx + sw - w, y: sy, width: w, height: sh };
-      z.shape = { type: "rectangle" };
-      z.visual_mode = "invisible";
-      z.pulse_tint = false;
-      if (z.name.includes("Taskbar") || z.name.includes("Top") || z.name.includes("Left") || z.name.includes("Floating")) {
-        z.name = "Right Edge Strip";
+      if (prevEdge !== "right") {
+        nextW = defaultSideW;
+        nextH = sh;
       }
-    } else if (edge === "center") {
-      const w = Math.round(400 * scale);
-      const h = Math.round(160 * scale);
-      z.rect = {
-        x: sx + Math.round((sw - w) / 2),
-        y: sy + Math.round((sh - h) / 2),
-        width: w,
-        height: h,
-      };
-      z.shape = { type: "rounded", radius: 14 };
-      z.visual_mode = "faint_tint";
-      z.pulse_tint = true;
-      if (z.name.includes("Taskbar") || z.name.includes("Top") || z.name.includes("Left") || z.name.includes("Right")) {
-        z.name = "Floating Box";
+      if (z.name.includes("Taskbar") || z.name.includes("Top") || z.name.includes("Left") || z.name.includes("Floating") || z.name.includes("Area")) {
+        z.name = "Right Screen Edge";
       }
     }
 
+    activeZoneEdge[z.id] = edge;
+    z.rect = alignRectToEdge(edge, nextW, nextH);
+    z.shape = { type: "rectangle" };
+    z.visual_mode = keepHighlight ? "always_visible" : "invisible";
+    z.opacity = keepHighlight ? Math.max(0.3, z.opacity || 0.3) : 0.25;
+    z.pulse_tint = keepHighlight;
     z.enabled = true;
+    settings.edit_mode = false;
+
     renderZonePills();
     renderInspector();
     renderQuickStart();
+    renderHeader();
     try {
       await invoke("update_zone_rect", { zoneId: z.id, rect: z.rect, fromWindow: false });
     } catch {}
     await save();
-
-    // Automatically open drag/edit handles for Floating Box, or exit edit mode for screen edges
-    if (edge === "center") {
-      try {
-        await invoke("set_edit_mode", { enabled: true });
-        settings.edit_mode = true;
-        renderHeader();
-      } catch {}
-    } else if (settings.edit_mode) {
-      try {
-        await invoke("set_edit_mode", { enabled: false });
-        settings.edit_mode = false;
-        renderHeader();
-      } catch {}
-    }
   }
 
   // Event Listeners
@@ -2305,12 +2351,40 @@ async function initSettingsView() {
     });
   });
 
-  document.querySelectorAll(".mini-zone-edge, .mini-zone-center, .btn-area-select[data-edge]").forEach((el) => {
+  document.querySelectorAll(".mini-zone-edge, .btn-area-select[data-edge]").forEach((el) => {
     el.addEventListener("click", (e) => {
       const t = e.currentTarget as HTMLElement;
       const edge = t.dataset.targetEdge || t.dataset.edge;
       if (edge) applyAreaEdge(edge);
     });
+  });
+
+  // Show Area Highlight toggle (click-through highlight so clicks/scrolls still work normally)
+  async function setShowAreaHighlight(show: boolean) {
+    if (!settings) return;
+    if (settings.zones.length === 0) {
+      await applyAreaEdge("bottom", 0);
+    }
+    const z = settings.zones[selectedZoneIndex] || settings.zones[0];
+    if (!z) return;
+    z.visual_mode = show ? "always_visible" : "invisible";
+    z.opacity = show ? Math.max(0.32, z.opacity || 0.32) : z.opacity;
+    z.pulse_tint = show;
+    settings.edit_mode = false;
+    renderHeader();
+    renderQuickStart();
+    renderInspector();
+    await save();
+  }
+
+  document.getElementById("header-show-area-pill")?.addEventListener("click", () => {
+    setShowAreaHighlight(!isAreaHighlighted());
+  });
+  document.getElementById("q-show-area")?.addEventListener("change", (e) => {
+    setShowAreaHighlight((e.target as HTMLInputElement).checked);
+  });
+  document.getElementById("z-show-area")?.addEventListener("change", (e) => {
+    setShowAreaHighlight((e.target as HTMLInputElement).checked);
   });
 
   // Top bar & Quick Start Shared Handlers
@@ -2404,30 +2478,36 @@ async function initSettingsView() {
     }, 32);
   }
 
+  function updateZoneDimensions(z: ZoneConfig, newW: number, newH: number) {
+    const edge = getZoneEdge(z);
+    z.rect = alignRectToEdge(edge, newW, newH);
+    const sh = screenBounds.height;
+    const sw = screenBounds.width;
+    document.getElementById("height-val-display")!.textContent =
+      z.rect.height >= sh - 12 ? "100% (Full Height)" : `${z.rect.height}px`;
+    document.getElementById("width-val-display")!.textContent =
+      z.rect.width >= sw - 12 ? "100% (Full Width)" : `${z.rect.width}px`;
+    (document.getElementById("z-h") as HTMLInputElement).value = `${z.rect.height}`;
+    (document.getElementById("z-w") as HTMLInputElement).value = `${z.rect.width}`;
+    (document.getElementById("z-x") as HTMLInputElement).value = `${z.rect.x}`;
+    (document.getElementById("z-y") as HTMLInputElement).value = `${z.rect.y}`;
+  }
+
   const hSlider = document.getElementById("z-height-slider") as HTMLInputElement;
   hSlider?.addEventListener("input", (e) => {
     if (!settings?.zones[selectedZoneIndex]) return;
-    const val = parseInt((e.target as HTMLInputElement).value) || 48;
     const z = settings.zones[selectedZoneIndex];
-    const bottomEdge = screenBounds.y + screenBounds.height;
-    const edge = detectEdge(z);
-    z.rect.height = val;
-    if (edge === "bottom") z.rect.y = bottomEdge - val;
-    document.getElementById("height-val-display")!.textContent = `${val}px`;
-    (document.getElementById("z-h") as HTMLInputElement).value = `${val}`;
-    (document.getElementById("z-y") as HTMLInputElement).value = `${z.rect.y}`;
+    const val = parseInt((e.target as HTMLInputElement).value) || 48;
+    updateZoneDimensions(z, z.rect.width, val);
     sendThrottledRect(z.id, z.rect);
   });
   hSlider?.addEventListener("change", () => save());
 
   document.getElementById("z-h")?.addEventListener("change", async (e) => {
     if (!settings?.zones[selectedZoneIndex]) return;
-    const val = Math.max(10, parseInt((e.target as HTMLInputElement).value) || 48);
     const z = settings.zones[selectedZoneIndex];
-    const bottomEdge = screenBounds.y + screenBounds.height;
-    const edge = detectEdge(z);
-    z.rect.height = val;
-    if (edge === "bottom") z.rect.y = bottomEdge - val;
+    const val = Math.max(16, parseInt((e.target as HTMLInputElement).value) || 48);
+    updateZoneDimensions(z, z.rect.width, val);
     renderInspector();
     try { await invoke("update_zone_rect", { zoneId: z.id, rect: z.rect }); } catch {}
     await save();
@@ -2436,15 +2516,9 @@ async function initSettingsView() {
   const wSlider = document.getElementById("z-width-slider") as HTMLInputElement;
   wSlider?.addEventListener("input", (e) => {
     if (!settings?.zones[selectedZoneIndex]) return;
-    const sw = screenBounds.width;
-    const val = parseInt((e.target as HTMLInputElement).value) || sw;
     const z = settings.zones[selectedZoneIndex];
-    const edge = detectEdge(z);
-    z.rect.width = val;
-    if (edge === "right") z.rect.x = screenBounds.x + sw - val;
-    document.getElementById("width-val-display")!.textContent = val >= sw - 12 ? "100% (Full Width)" : `${val}px`;
-    (document.getElementById("z-w") as HTMLInputElement).value = `${val}`;
-    (document.getElementById("z-x") as HTMLInputElement).value = `${z.rect.x}`;
+    const val = parseInt((e.target as HTMLInputElement).value) || screenBounds.width;
+    updateZoneDimensions(z, val, z.rect.height);
     sendThrottledRect(z.id, z.rect);
   });
   wSlider?.addEventListener("change", () => save());
@@ -2452,10 +2526,8 @@ async function initSettingsView() {
   document.getElementById("z-w")?.addEventListener("change", async (e) => {
     if (!settings?.zones[selectedZoneIndex]) return;
     const z = settings.zones[selectedZoneIndex];
-    const val = Math.max(40, parseInt((e.target as HTMLInputElement).value) || screenBounds.width);
-    const edge = detectEdge(z);
-    z.rect.width = val;
-    if (edge === "right") z.rect.x = screenBounds.x + screenBounds.width - val;
+    const val = Math.max(16, parseInt((e.target as HTMLInputElement).value) || screenBounds.width);
+    updateZoneDimensions(z, val, z.rect.height);
     renderInspector();
     try { await invoke("update_zone_rect", { zoneId: z.id, rect: z.rect }); } catch {}
     await save();
@@ -2464,13 +2536,16 @@ async function initSettingsView() {
   document.querySelectorAll("[data-set-height]").forEach((chip) => {
     chip.addEventListener("click", async (e) => {
       if (!settings?.zones[selectedZoneIndex]) return;
-      const raw = (e.currentTarget as HTMLElement).dataset.setHeight || "48";
+      const raw = (e.currentTarget as HTMLElement).dataset.setHeight || "taskbar";
       const scale = screenBounds.scale_factor || 1;
-      const h = raw === "taskbar" ? Math.round(48 * scale) : parseInt(raw) || 48;
+      const sh = screenBounds.height;
+      const h =
+        raw === "full" ? sh
+        : raw === "half" ? Math.round(sh / 2)
+        : raw === "taskbar" ? Math.round(48 * scale)
+        : Math.round((parseInt(raw) || 48) * scale);
       const z = settings.zones[selectedZoneIndex];
-      const edge = detectEdge(z);
-      z.rect.height = h;
-      if (edge === "bottom") z.rect.y = screenBounds.y + screenBounds.height - h;
+      updateZoneDimensions(z, z.rect.width, h);
       renderInspector();
       try { await invoke("update_zone_rect", { zoneId: z.id, rect: z.rect }); } catch {}
       await save();
@@ -2481,13 +2556,14 @@ async function initSettingsView() {
     chip.addEventListener("click", async (e) => {
       if (!settings?.zones[selectedZoneIndex]) return;
       const mode = (e.currentTarget as HTMLElement).dataset.setWidth || "full";
-      const z = settings.zones[selectedZoneIndex];
-      const sx = screenBounds.x;
       const sw = screenBounds.width;
       const scale = screenBounds.scale_factor || 1;
-      if (mode === "full") { z.rect.x = sx; z.rect.width = sw; }
-      else if (mode === "half") { z.rect.width = Math.round(sw / 2); z.rect.x = sx + Math.round((sw - z.rect.width) / 2); }
-      else { const w = Math.round((parseInt(mode) || 600) * scale); z.rect.width = Math.min(sw, w); z.rect.x = sx + Math.max(0, Math.round((sw - z.rect.width) / 2)); }
+      const w =
+        mode === "full" ? sw
+        : mode === "half" ? Math.round(sw / 2)
+        : Math.round((parseInt(mode) || 60) * scale);
+      const z = settings.zones[selectedZoneIndex];
+      updateZoneDimensions(z, w, z.rect.height);
       renderInspector();
       try { await invoke("update_zone_rect", { zoneId: z.id, rect: z.rect }); } catch {}
       await save();
@@ -2565,6 +2641,7 @@ async function initSettingsView() {
   document.getElementById("z-mode")?.addEventListener("change", async (e) => {
     if (!settings?.zones[selectedZoneIndex]) return;
     settings.zones[selectedZoneIndex].visual_mode = (e.target as HTMLSelectElement).value as ZoneConfig["visual_mode"];
+    renderInspector();
     await save();
   });
   document.getElementById("z-opacity")?.addEventListener("input", (e) => {
@@ -2646,24 +2723,27 @@ async function initSettingsView() {
   document.getElementById("add-zone-btn")?.addEventListener("click", async () => {
     if (!settings) return;
     await refreshScreenBounds();
+    const edgeCycle: ScreenEdge[] = ["bottom", "top", "left", "right"];
+    const nextEdge = edgeCycle[settings.zones.length % edgeCycle.length];
     const scale = screenBounds.scale_factor || 1;
-    const count = settings.zones.length;
-    const offset = Math.round((count % 6) * 32 * scale);
-    const w = Math.round(360 * scale);
-    const h = Math.round(80 * scale);
+    const sw = screenBounds.width;
+    const sh = screenBounds.height;
+    const edgeNames: Record<ScreenEdge, string> = {
+      bottom: "Windows Taskbar",
+      top: "Top Screen Edge",
+      left: "Left Screen Edge",
+      right: "Right Screen Edge",
+    };
+    const defaultW = nextEdge === "bottom" || nextEdge === "top" ? sw : Math.round(36 * scale);
+    const defaultH = nextEdge === "bottom" ? Math.round(48 * scale) : nextEdge === "top" ? Math.round(36 * scale) : sh;
     const newZone: ZoneConfig = {
       id: `zone-${Date.now()}`,
-      name: `Floating Box ${count + 1}`,
+      name: edgeNames[nextEdge],
       monitor_id: null,
-      rect: {
-        x: screenBounds.x + Math.round((screenBounds.width - w) / 2) + offset,
-        y: screenBounds.y + Math.round((screenBounds.height - h) / 2) + offset,
-        width: w,
-        height: h,
-      },
-      shape: { type: "rounded", radius: 14 },
-      visual_mode: "faint_tint",
-      opacity: 0.28,
+      rect: alignRectToEdge(nextEdge, defaultW, defaultH),
+      shape: { type: "rectangle" },
+      visual_mode: "invisible",
+      opacity: 0.3,
       target: { kind: "master" },
       step: 2,
       acceleration: false,
@@ -2677,16 +2757,18 @@ async function initSettingsView() {
       fine_modifier: "ctrl",
       horizontal_action: "none",
       tick_sound: false,
-      pulse_tint: true,
+      pulse_tint: false,
       enabled: true,
     };
+    activeZoneEdge[newZone.id] = nextEdge;
     settings.zones.push(newZone);
     selectedZoneIndex = settings.zones.length - 1;
-    settings.edit_mode = true;
+    settings.edit_mode = false;
     renderZonePills();
     renderInspector();
+    renderQuickStart();
+    renderHeader();
     await save();
-    try { await invoke("set_edit_mode", { enabled: true }); } catch {}
   });
 
   document.getElementById("dup-zone-btn")?.addEventListener("click", async () => {
@@ -2695,8 +2777,7 @@ async function initSettingsView() {
     const copy: ZoneConfig = JSON.parse(JSON.stringify(orig));
     copy.id = `zone-${Date.now()}`;
     copy.name = `${orig.name} Copy`;
-    copy.rect.x += 24;
-    copy.rect.y += 24;
+    activeZoneEdge[copy.id] = getZoneEdge(orig);
     settings.zones.push(copy);
     selectedZoneIndex = settings.zones.length - 1;
     renderZonePills();
@@ -2710,23 +2791,10 @@ async function initSettingsView() {
     selectedZoneIndex = Math.max(0, settings.zones.length - 1);
     renderZonePills();
     renderInspector();
+    renderQuickStart();
+    renderHeader();
     await save();
   });
-
-  // Edit Mode Toggles
-  const toggleEditOnScreen = async () => {
-    try {
-      const current = await invoke<boolean>("get_edit_mode");
-      const next = !current;
-      await invoke("set_edit_mode", { enabled: next });
-      if (settings) {
-        settings.edit_mode = next;
-        renderHeader();
-      }
-    } catch {}
-  };
-  document.getElementById("header-edit-pill")?.addEventListener("click", toggleEditOnScreen);
-  document.getElementById("z-drag-screen-btn")?.addEventListener("click", toggleEditOnScreen);
 
   // OSD Controls
   document.getElementById("g-osd")?.addEventListener("change", async (e) => {
