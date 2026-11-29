@@ -9,6 +9,14 @@ interface Rect {
   height: number;
 }
 
+interface ScreenBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scale_factor: number;
+}
+
 type ScreenEdge = "top" | "bottom" | "left" | "right";
 
 interface ZoneShape {
@@ -614,8 +622,7 @@ async function initZoneOverlay(zoneId: string) {
   appEl.innerHTML = `
     <div id="zone-container">
       <div class="edit-badge" id="edit-badge">
-        <span>X:</span><input type="number" id="in-x" />
-        <span>Y:</span><input type="number" id="in-y" />
+        <span style="font-size: 11px; opacity: 0.9;">Drag to move</span>
         <span>W:</span><input type="number" id="in-w" />
         <span>H:</span><input type="number" id="in-h" />
         <button class="lock-btn" id="lock-btn" title="Finish editing">Done</button>
@@ -632,9 +639,8 @@ async function initZoneOverlay(zoneId: string) {
     </div>
   `;
 
+  const curWin = getCurrentWebviewWindow();
   const container = document.getElementById("zone-container")!;
-  const inX = document.getElementById("in-x") as HTMLInputElement;
-  const inY = document.getElementById("in-y") as HTMLInputElement;
   const inW = document.getElementById("in-w") as HTMLInputElement;
   const inH = document.getElementById("in-h") as HTMLInputElement;
   const lockBtn = document.getElementById("lock-btn")!;
@@ -643,6 +649,7 @@ async function initZoneOverlay(zoneId: string) {
   let currentZone: ZoneConfig | null = null;
   let isEditMode = false;
   let pulseTimer: number | null = null;
+  let isInteracting = false;
 
   async function loadConfig() {
     try {
@@ -659,8 +666,6 @@ async function initZoneOverlay(zoneId: string) {
 
     document.body.classList.toggle("edit-mode", isEditMode);
 
-    inX.value = `${currentZone.rect.x}`;
-    inY.value = `${currentZone.rect.y}`;
     inW.value = `${currentZone.rect.width}`;
     inH.value = `${currentZone.rect.height}`;
 
@@ -695,45 +700,51 @@ async function initZoneOverlay(zoneId: string) {
     }
   }
 
-  let dragThrottleTimer: number | null = null;
-  function throttleUpdateWindowRect(rect: Rect) {
-    if (dragThrottleTimer !== null) return;
-    dragThrottleTimer = window.setTimeout(async () => {
-      dragThrottleTimer = null;
-      try {
-        await invoke("update_zone_rect", { zoneId, rect });
-      } catch (err) {
-        console.error("Failed to update zone rect while dragging:", err);
-      }
-    }, 32);
-  }
-
-  async function updateRect(x: number, y: number, w: number, h: number) {
+  async function updateRect(x: number, y: number, w: number, h: number, fromWindow = false) {
     if (!currentZone) return;
-    const snap = 16;
-    const snX = Math.abs(x) < snap ? 0 : x;
-    const snY = Math.abs(y) < snap ? 0 : y;
-
     const newRect: Rect = {
-      x: Math.round(snX),
-      y: Math.round(snY),
+      x: Math.round(x),
+      y: Math.round(y),
       width: Math.max(40, Math.round(w)),
       height: Math.max(20, Math.round(h)),
     };
 
     currentZone.rect = newRect;
-    inX.value = `${newRect.x}`;
-    inY.value = `${newRect.y}`;
     inW.value = `${newRect.width}`;
     inH.value = `${newRect.height}`;
     centerTitle.textContent = `${currentZone.name} (${newRect.width} × ${newRect.height})`;
 
     try {
-      await invoke("update_zone_rect", { zoneId, rect: newRect });
+      await invoke("update_zone_rect", { zoneId, rect: newRect, fromWindow });
     } catch (err) {
       console.error("Failed to update zone rect:", err);
     }
   }
+
+  let syncBoundsTimer: number | null = null;
+  function scheduleSyncBoundsFromWindow() {
+    if (!isEditMode || !currentZone) return;
+    if (syncBoundsTimer !== null) window.clearTimeout(syncBoundsTimer);
+    syncBoundsTimer = window.setTimeout(async () => {
+      syncBoundsTimer = null;
+      if (!currentZone) return;
+      try {
+        const pos = await curWin.outerPosition();
+        const size = await curWin.innerSize();
+        await updateRect(pos.x, pos.y, size.width, size.height, true);
+      } catch (err) {
+        console.warn("Failed to sync window bounds:", err);
+      }
+    }, 50);
+  }
+
+  curWin.onMoved(() => {
+    scheduleSyncBoundsFromWindow();
+  }).catch(() => {});
+
+  curWin.onResized(() => {
+    scheduleSyncBoundsFromWindow();
+  }).catch(() => {});
 
   lockBtn.addEventListener("click", async (e) => {
     e.stopPropagation();
@@ -745,16 +756,16 @@ async function initZoneOverlay(zoneId: string) {
   });
 
   const onInputChange = () => {
+    if (!currentZone) return;
     updateRect(
-      parseInt(inX.value) || 0,
-      parseInt(inY.value) || 0,
+      currentZone.rect.x,
+      currentZone.rect.y,
       parseInt(inW.value) || 50,
-      parseInt(inH.value) || 24
+      parseInt(inH.value) || 24,
+      false
     );
   };
 
-  inX.addEventListener("change", onInputChange);
-  inY.addEventListener("change", onInputChange);
   inW.addEventListener("change", onInputChange);
   inH.addEventListener("change", onInputChange);
 
@@ -772,36 +783,72 @@ async function initZoneOverlay(zoneId: string) {
       default: return;
     }
     e.preventDefault();
-    updateRect(x, y, width, height);
+    updateRect(x, y, width, height, false);
   });
+
+  const resizeDirMap: Record<string, "NorthWest" | "North" | "NorthEast" | "East" | "SouthEast" | "South" | "SouthWest" | "West"> = {
+    nw: "NorthWest",
+    n: "North",
+    ne: "NorthEast",
+    e: "East",
+    se: "SouthEast",
+    s: "South",
+    sw: "SouthWest",
+    w: "West",
+  };
 
   let activeAction: string | null = null;
   let startMouseX = 0;
   let startMouseY = 0;
   let startRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  let fallbackThrottle: number | null = null;
 
-  container.addEventListener("mousedown", (e) => {
-    if (!isEditMode || !currentZone) return;
+  container.addEventListener("mousedown", async (e) => {
+    if (!isEditMode || !currentZone || e.button !== 0) return;
     const target = e.target as HTMLElement;
-    if (target.classList.contains("resize-handle")) {
-      activeAction = target.dataset.handle || null;
-    } else if (target === container || target.closest("#zone-container")) {
-      if (target.closest(".edit-badge")) return;
-      activeAction = "move";
+    if (target.closest("input, button")) return;
+
+    e.preventDefault();
+    const handleKey = target.dataset?.handle;
+
+    if (handleKey && resizeDirMap[handleKey]) {
+      try {
+        isInteracting = true;
+        document.body.classList.add("is-dragging");
+        await curWin.startResizeDragging(resizeDirMap[handleKey]);
+        isInteracting = false;
+        document.body.classList.remove("is-dragging");
+        scheduleSyncBoundsFromWindow();
+        return;
+      } catch (err) {
+        console.warn("Native startResizeDragging failed, falling back:", err);
+        activeAction = handleKey;
+      }
+    } else {
+      try {
+        isInteracting = true;
+        document.body.classList.add("is-dragging");
+        await curWin.startDragging();
+        isInteracting = false;
+        document.body.classList.remove("is-dragging");
+        scheduleSyncBoundsFromWindow();
+        return;
+      } catch (err) {
+        console.warn("Native startDragging failed, falling back:", err);
+        activeAction = "move";
+      }
     }
-    if (activeAction) {
-      e.preventDefault();
-      document.body.classList.add("is-dragging");
-      startMouseX = e.screenX;
-      startMouseY = e.screenY;
-      startRect = { ...currentZone.rect };
-    }
+
+    startMouseX = e.screenX;
+    startMouseY = e.screenY;
+    startRect = { ...currentZone.rect };
   });
 
   window.addEventListener("mousemove", (e) => {
     if (!activeAction || !currentZone) return;
-    const dx = e.screenX - startMouseX;
-    const dy = e.screenY - startMouseY;
+    const dpr = window.devicePixelRatio || 1;
+    const dx = Math.round((e.screenX - startMouseX) * dpr);
+    const dy = Math.round((e.screenY - startMouseY) * dpr);
     let { x, y, width, height } = startRect;
 
     if (activeAction === "move") { x += dx; y += dy; }
@@ -814,39 +861,36 @@ async function initZoneOverlay(zoneId: string) {
     else if (activeAction === "ne") { width += dx; y += dy; height -= dy; }
     else if (activeAction === "nw") { x += dx; width -= dx; y += dy; height -= dy; }
 
-    const snap = 16;
     const newRect: Rect = {
-      x: Math.round(Math.abs(x) < snap ? 0 : x),
-      y: Math.round(Math.abs(y) < snap ? 0 : y),
+      x: Math.round(x),
+      y: Math.round(y),
       width: Math.max(40, Math.round(width)),
       height: Math.max(20, Math.round(height)),
     };
 
     currentZone.rect = newRect;
-    inX.value = `${newRect.x}`;
-    inY.value = `${newRect.y}`;
     inW.value = `${newRect.width}`;
     inH.value = `${newRect.height}`;
     centerTitle.textContent = `${currentZone.name} (${newRect.width} × ${newRect.height})`;
-    throttleUpdateWindowRect(newRect);
+
+    if (fallbackThrottle === null) {
+      fallbackThrottle = window.setTimeout(() => {
+        fallbackThrottle = null;
+        invoke("update_zone_rect", { zoneId, rect: newRect, fromWindow: false }).catch(() => {});
+      }, 32);
+    }
   });
 
   window.addEventListener("mouseup", async () => {
+    isInteracting = false;
+    document.body.classList.remove("is-dragging");
     if (activeAction && currentZone) {
       activeAction = null;
-      document.body.classList.remove("is-dragging");
-      if (dragThrottleTimer !== null) {
-        window.clearTimeout(dragThrottleTimer);
-        dragThrottleTimer = null;
+      if (fallbackThrottle !== null) {
+        window.clearTimeout(fallbackThrottle);
+        fallbackThrottle = null;
       }
-      try {
-        await invoke("update_zone_rect", { zoneId, rect: currentZone.rect });
-      } catch (err) {
-        console.error("Failed to commit final zone rect:", err);
-      }
-    } else {
-      activeAction = null;
-      document.body.classList.remove("is-dragging");
+      await invoke("update_zone_rect", { zoneId, rect: currentZone.rect, fromWindow: false }).catch(() => {});
     }
   });
 
@@ -856,7 +900,7 @@ async function initZoneOverlay(zoneId: string) {
   }).catch(() => {});
 
   listen("settings-updated", () => {
-    if (activeAction !== null) return;
+    if (isInteracting || activeAction !== null) return;
     loadConfig();
   }).catch(() => {});
 
@@ -864,6 +908,8 @@ async function initZoneOverlay(zoneId: string) {
     "wheel",
     async (e) => {
       e.preventDefault();
+      // On Windows, WH_MOUSE_LL intercepts wheel events natively per zone so do not double-trigger here.
+      if (navigator.userAgent.includes("Windows")) return;
       try {
         await invoke("test_volume", { action: e.deltaY < 0 ? "up" : "down", showOsd: true });
       } catch (err) {
@@ -934,7 +980,7 @@ async function initSettingsView() {
         <aside class="v2-sidebar">
           <nav class="v2-nav-list">
             <button class="v2-nav-item active" data-tab="overview">
-              <span class="v2-nav-icon">🏠</span><span>Quick Start</span>
+              <span class="v2-nav-icon">🏠</span><span>Quick Setup</span>
             </button>
             <button class="v2-nav-item" data-tab="zones">
               <span class="v2-nav-icon">📐</span><span>Scroll Areas</span>
@@ -943,13 +989,10 @@ async function initSettingsView() {
               <span class="v2-nav-icon">🎨</span><span>Volume Popup</span>
             </button>
             <button class="v2-nav-item" data-tab="mixer">
-              <span class="v2-nav-icon">🎛️</span><span>Sound Mixer</span>
+              <span class="v2-nav-icon">🎛️</span><span>Mixer</span>
             </button>
-            <button class="v2-nav-item" data-tab="settings">
-              <span class="v2-nav-icon">⚙️</span><span>Startup & Rules</span>
-            </button>
-            <button class="v2-nav-item" data-tab="help">
-              <span class="v2-nav-icon">ℹ️</span><span>Status & Help</span>
+            <button class="v2-nav-item" data-tab="advanced">
+              <span class="v2-nav-icon">🛠️</span><span>Advanced</span>
             </button>
           </nav>
 
@@ -965,81 +1008,81 @@ async function initSettingsView() {
         </aside>
 
         <main class="v2-main">
-          <!-- ==================== TAB 1: QUICK START ==================== -->
+          <!-- ==================== TAB 1: QUICK SETUP ==================== -->
           <section class="tab-panel active" id="tab-overview">
             <div class="panel-header">
               <div>
-                <h2 class="panel-title">Quick Start</h2>
-                <p class="panel-subtitle">Choose where on your screen rolling the mouse wheel adjusts sound.</p>
+                <h2 class="panel-title">Quick Setup</h2>
+                <p class="panel-subtitle">Pick a spot on your screen where mouse wheel changes volume.</p>
               </div>
               <button class="btn btn-sm btn-primary" id="quick-test-osd-btn">Preview Popup</button>
             </div>
 
             <!-- 1-Click Location Picker -->
             <div class="card">
-              <div class="card-title">1. Pick Your Scroll Spot (One Click)</div>
+              <div class="card-title">1. Pick Where to Scroll (One Click)</div>
               <div class="area-selector-grid">
                 <button type="button" class="btn-area-select" data-quick-edge="bottom">
                   <span>⊞</span>
                   <div>
-                    <span class="area-name">Windows Taskbar (Bottom)</span>
-                    <span class="area-desc">Scroll anywhere over taskbar to control volume</span>
+                    <span class="area-name">Windows Taskbar</span>
+                    <span class="area-desc">Bottom taskbar strip</span>
                   </div>
                 </button>
                 <button type="button" class="btn-area-select" data-quick-edge="top">
                   <span>⬆️</span>
                   <div>
                     <span class="area-name">Top Screen Edge</span>
-                    <span class="area-desc">Slim strip across the top of your screen</span>
+                    <span class="area-desc">Slim strip across top</span>
                   </div>
                 </button>
                 <button type="button" class="btn-area-select" data-quick-edge="left">
                   <span>⬅️</span>
                   <div>
                     <span class="area-name">Left Screen Edge</span>
-                    <span class="area-desc">Slim vertical strip along left side</span>
+                    <span class="area-desc">Vertical strip on left</span>
                   </div>
                 </button>
                 <button type="button" class="btn-area-select" data-quick-edge="right">
                   <span>➡️</span>
                   <div>
                     <span class="area-name">Right Screen Edge</span>
-                    <span class="area-desc">Slim vertical strip along right side</span>
+                    <span class="area-desc">Vertical strip on right</span>
+                  </div>
+                </button>
+                <button type="button" class="btn-area-select" data-quick-edge="center" style="grid-column: 1 / span 2;">
+                  <span>🔲</span>
+                  <div>
+                    <span class="area-name">Floating Box (Drag Anywhere)</span>
+                    <span class="area-desc">Places a movable box on screen you can drag & resize freely</span>
                   </div>
                 </button>
               </div>
             </div>
 
-            <!-- Essential Easy Switches -->
+            <!-- Simple Everyday Switches -->
             <div class="card">
-              <div class="card-title">2. Everyday Switches</div>
+              <div class="card-title">2. Simple Switches</div>
               <div class="switch-row">
                 <div>
                   <span class="switch-label-title">Enable Scroll Volume Control</span>
-                  <span class="switch-label-sub">Turn all screen scroll areas on or off</span>
+                  <span class="switch-label-sub">Turn all scroll areas on or off</span>
                 </div>
                 <input type="checkbox" class="toggle-switch" id="q-zones-enabled" checked />
               </div>
               <div class="switch-row">
                 <div>
                   <span class="switch-label-title">Start Automatically With Windows</span>
-                  <span class="switch-label-sub">Runs quietly in your system tray when PC starts</span>
+                  <span class="switch-label-sub">Runs quietly in taskbar tray when PC boots</span>
                 </div>
                 <input type="checkbox" class="toggle-switch" id="q-autostart" checked />
               </div>
               <div class="switch-row">
                 <div>
                   <span class="switch-label-title">Show Volume Popup (OSD)</span>
-                  <span class="switch-label-sub">Display visual volume bar when scrolling</span>
+                  <span class="switch-label-sub">Display volume bar when scrolling</span>
                 </div>
                 <input type="checkbox" class="toggle-switch" id="q-osd-enabled" checked />
-              </div>
-              <div class="switch-row">
-                <div>
-                  <span class="switch-label-title">Pause During Fullscreen Games & Videos</span>
-                  <span class="switch-label-sub">Prevents accidental changes while gaming or watching movies</span>
-                </div>
-                <input type="checkbox" class="toggle-switch" id="q-fullscreen" checked />
               </div>
             </div>
 
@@ -1048,7 +1091,7 @@ async function initSettingsView() {
               <div class="wheel-test-header">
                 <span style="font-size: 22px;">🖱️</span>
                 <div style="flex: 1;">
-                  <div style="font-weight: 700; font-size: 12.5px;">3. Test Mouse Wheel Right Here</div>
+                  <div style="font-weight: 700; font-size: 12.5px;">3. Test Mouse Wheel Here</div>
                   <div style="font-size: 11px; color: var(--text-secondary);">Put your mouse here and spin the wheel up or down</div>
                 </div>
                 <div class="test-vol-number" id="test-vol-display">50%</div>
@@ -1065,11 +1108,10 @@ async function initSettingsView() {
             <div class="panel-header">
               <div>
                 <h2 class="panel-title">Scroll Areas</h2>
-                <p class="panel-subtitle">Manage screen zones, size, taskbar snap, and scroll feel.</p>
+                <p class="panel-subtitle">Choose screen edge or floating box, resize it, and pick what it controls.</p>
               </div>
               <div style="display: flex; gap: 6px;">
                 <button class="btn btn-sm btn-primary" id="add-zone-btn">+ New Area</button>
-                <button class="btn btn-sm" id="dup-zone-btn">Copy</button>
                 <button class="btn btn-sm btn-danger" id="del-zone-btn">Delete</button>
               </div>
             </div>
@@ -1079,12 +1121,12 @@ async function initSettingsView() {
               <div class="zone-pills-row" id="zone-pills-container"></div>
             </div>
 
-            <!-- Selected Area Editor -->
+            <!-- Selected Area Editor (Simple Everyday View) -->
             <div class="card" id="zone-inspector" style="display: none;">
               <div class="card-title" style="margin-bottom: 10px;">
                 <div style="display: flex; align-items: center; gap: 8px; flex: 1;">
                   <input type="text" class="form-control" id="z-name" style="max-width: 210px; font-weight: 700;" placeholder="Area Name" />
-                  <span class="badge-active-edge" id="active-edge-badge" style="font-size: 10px;">Bottom</span>
+                  <span class="badge-active-edge" id="active-edge-badge" style="font-size: 10px;">Taskbar (Bottom)</span>
                 </div>
                 <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer;">
                   <span>Active</span>
@@ -1092,237 +1134,115 @@ async function initSettingsView() {
                 </label>
               </div>
 
-              <!-- Sub-Tabs inside Area Editor -->
-              <div class="subtab-bar">
-                <button type="button" class="subtab-btn active" data-ztab="place">Where & Size</button>
-                <button type="button" class="subtab-btn" data-ztab="sound">Scroll & Sound</button>
-                <button type="button" class="subtab-btn" data-ztab="look">Look & Limits</button>
-              </div>
-
-              <!-- Sub-tab 1: Where & Size -->
-              <div class="subtab-pane active" id="ztab-place">
-                <div class="screen-visualizer-container">
-                  <div class="mini-monitor">
-                    <div class="mini-screen-bezel">
-                      <div class="mini-zone-edge edge-top" data-target-edge="top">Top Bar</div>
-                      <div class="mini-screen-middle">
-                        <div class="mini-zone-edge edge-left" data-target-edge="left">Left</div>
-                        <div class="mini-zone-center" data-target-edge="center">Float</div>
-                        <div class="mini-zone-edge edge-right" data-target-edge="right">Right</div>
-                      </div>
-                      <div class="mini-zone-edge edge-bottom" data-target-edge="bottom">⊞ Taskbar</div>
+              <!-- Placement + Size -->
+              <div class="screen-visualizer-container">
+                <div class="mini-monitor">
+                  <div class="mini-screen-bezel">
+                    <div class="mini-zone-edge edge-top" data-target-edge="top">Top</div>
+                    <div class="mini-screen-middle">
+                      <div class="mini-zone-edge edge-left" data-target-edge="left">Left</div>
+                      <div class="mini-zone-center" data-target-edge="center">Float</div>
+                      <div class="mini-zone-edge edge-right" data-target-edge="right">Right</div>
                     </div>
-                    <div class="mini-stand"></div>
+                    <div class="mini-zone-edge edge-bottom" data-target-edge="bottom">⊞ Taskbar</div>
                   </div>
-
-                  <div class="area-buttons-column">
-                    <div class="area-selector-grid">
-                      <button type="button" class="btn-area-select" data-edge="bottom">
-                        <span>⊞</span><div><span class="area-name">Windows Taskbar</span><span class="area-desc">Bottom edge</span></div>
-                      </button>
-                      <button type="button" class="btn-area-select" data-edge="top">
-                        <span>⬆️</span><div><span class="area-name">Top Bar</span><span class="area-desc">Top edge</span></div>
-                      </button>
-                      <button type="button" class="btn-area-select" data-edge="left">
-                        <span>⬅️</span><div><span class="area-name">Left Edge</span><span class="area-desc">Left strip</span></div>
-                      </button>
-                      <button type="button" class="btn-area-select" data-edge="right">
-                        <span>➡️</span><div><span class="area-name">Right Edge</span><span class="area-desc">Right strip</span></div>
-                      </button>
-                      <button type="button" class="btn-area-select" data-edge="center" style="grid-column: 1 / span 2;">
-                        <span>🔲</span><div><span class="area-name">Custom Floating Box</span><span class="area-desc">Place anywhere on screen</span></div>
-                      </button>
-                    </div>
-                  </div>
+                  <div class="mini-stand"></div>
                 </div>
 
-                <div class="dimension-sliders-box">
-                  <div style="margin-bottom: 10px;">
-                    <div class="slider-header">
-                      <label>Height / Thickness: <strong id="height-val-display" style="color: var(--accent);">40px</strong></label>
-                      <input type="number" class="form-control number-compact" id="z-h" min="10" max="600" />
-                    </div>
-                    <input type="range" class="vol-slider" style="width: 100%;" id="z-height-slider" min="12" max="140" />
-                    <div class="quick-chips-row">
-                      <span class="quick-chip" data-set-height="48">Win 11 Taskbar (48px)</span>
-                      <span class="quick-chip" data-set-height="40">Win 10 Taskbar (40px)</span>
-                      <span class="quick-chip" data-set-height="24">Slim (24px)</span>
-                      <span class="quick-chip" data-set-height="64">Tall (64px)</span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <div class="slider-header">
-                      <label>Width / Length: <strong id="width-val-display" style="color: var(--accent);">100%</strong></label>
-                      <input type="number" class="form-control number-compact" id="z-w" min="40" max="7680" />
-                    </div>
-                    <input type="range" class="vol-slider" style="width: 100%;" id="z-width-slider" min="100" max="1920" />
-                    <div class="quick-chips-row">
-                      <span class="quick-chip" data-set-width="full">Full Width (100%)</span>
-                      <span class="quick-chip" data-set-width="half">Half (50%)</span>
-                      <span class="quick-chip" data-set-width="600">Medium (600px)</span>
-                      <span class="quick-chip" data-set-width="380">Small (380px)</span>
-                    </div>
-                  </div>
-
-                  <div style="margin-top: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-                    <span style="font-size: 11px; color: var(--text-secondary);">Position:</span>
-                    <span style="font-size: 11px;">X</span>
-                    <input type="number" class="form-control number-compact" id="z-x" style="width: 60px;" />
-                    <span style="font-size: 11px;">Y</span>
-                    <input type="number" class="form-control number-compact" id="z-y" style="width: 60px;" />
-                    <button type="button" class="btn btn-sm" id="recenter-btn">Center</button>
-                    <button type="button" class="btn btn-sm btn-primary" id="z-drag-screen-btn">Drag on Screen</button>
+                <div class="area-buttons-column">
+                  <div class="area-selector-grid">
+                    <button type="button" class="btn-area-select" data-edge="bottom">
+                      <span>⊞</span><div><span class="area-name">Windows Taskbar</span><span class="area-desc">Bottom edge</span></div>
+                    </button>
+                    <button type="button" class="btn-area-select" data-edge="top">
+                      <span>⬆️</span><div><span class="area-name">Top Bar</span><span class="area-desc">Top edge</span></div>
+                    </button>
+                    <button type="button" class="btn-area-select" data-edge="left">
+                      <span>⬅️</span><div><span class="area-name">Left Edge</span><span class="area-desc">Left strip</span></div>
+                    </button>
+                    <button type="button" class="btn-area-select" data-edge="right">
+                      <span>➡️</span><div><span class="area-name">Right Edge</span><span class="area-desc">Right strip</span></div>
+                    </button>
+                    <button type="button" class="btn-area-select" data-edge="center" style="grid-column: 1 / span 2;">
+                      <span>🔲</span><div><span class="area-name">Floating Box (Movable)</span><span class="area-desc">Drag & place anywhere on screen</span></div>
+                    </button>
                   </div>
                 </div>
               </div>
 
-              <!-- Sub-tab 2: Scroll & Sound -->
-              <div class="subtab-pane" id="ztab-sound">
-                <div class="form-row">
-                  <div class="form-group">
-                    <label>What Should This Area Control?</label>
-                    <select class="form-control" id="z-target">
-                      <option value="master">All Computer Sound (Master)</option>
-                      <option value="mic">Microphone Volume</option>
-                      <option value="app_under_cursor">App Under Mouse Pointer</option>
-                      <option value="app">A Specific App</option>
-                    </select>
+              <div class="dimension-sliders-box" style="margin-bottom: 12px;">
+                <div style="margin-bottom: 10px;">
+                  <div class="slider-header">
+                    <label>Height / Thickness: <strong id="height-val-display" style="color: var(--accent);">48px</strong></label>
+                    <input type="number" class="form-control number-compact" id="z-h" min="10" max="900" />
                   </div>
-                  <div class="form-group" id="app-select-group" style="display: none;">
-                    <label>Choose App</label>
-                    <select class="form-control" id="z-app-target"></select>
-                  </div>
-                  <div class="form-group">
-                    <label>Volume Change Per Scroll (<span id="step-val" style="color: var(--accent);">2%</span>)</label>
-                    <input type="range" class="vol-slider" style="width: 100%; margin-top: 8px;" id="z-step" min="1" max="15" value="2" />
+                  <input type="range" class="vol-slider" style="width: 100%;" id="z-height-slider" min="12" max="160" />
+                  <div class="quick-chips-row">
+                    <span class="quick-chip" data-set-height="taskbar">Taskbar Auto</span>
+                    <span class="quick-chip" data-set-height="30">Slim (30px)</span>
+                    <span class="quick-chip" data-set-height="56">Medium (56px)</span>
+                    <span class="quick-chip" data-set-height="90">Tall (90px)</span>
                   </div>
                 </div>
 
-                <div class="switch-row">
-                  <div>
-                    <span class="switch-label-title">Middle-Click to Mute / Unmute</span>
-                    <span class="switch-label-sub">Press the scroll wheel button inside this area to mute</span>
+                <div>
+                  <div class="slider-header">
+                    <label>Width / Length: <strong id="width-val-display" style="color: var(--accent);">100%</strong></label>
+                    <input type="number" class="form-control number-compact" id="z-w" min="40" max="7680" />
                   </div>
-                  <input type="checkbox" class="toggle-switch" id="z-middle-mute" />
-                </div>
-                <div class="switch-row">
-                  <div>
-                    <span class="switch-label-title">Speed Boost When Scrolling Fast</span>
-                    <span class="switch-label-sub">Spin quickly to jump larger volume steps</span>
+                  <input type="range" class="vol-slider" style="width: 100%;" id="z-width-slider" min="100" max="1920" />
+                  <div class="quick-chips-row">
+                    <span class="quick-chip" data-set-width="full">Full Width (100%)</span>
+                    <span class="quick-chip" data-set-width="half">Half (50%)</span>
+                    <span class="quick-chip" data-set-width="600">Medium (600px)</span>
+                    <span class="quick-chip" data-set-width="380">Compact (380px)</span>
                   </div>
-                  <input type="checkbox" class="toggle-switch" id="z-accel" />
-                </div>
-                <div class="switch-row">
-                  <div>
-                    <span class="switch-label-title">Flip Scroll Direction</span>
-                    <span class="switch-label-sub">Swap scroll up and scroll down</span>
-                  </div>
-                  <input type="checkbox" class="toggle-switch" id="z-invert" />
                 </div>
 
-                <div class="form-row" style="margin-top: 10px; margin-bottom: 0;">
-                  <div class="form-group">
-                    <label>Side-Wheel Tilt Action</label>
-                    <select class="form-control" id="z-horiz-action">
-                      <option value="none">Do Nothing</option>
-                      <option value="media_track">Next / Previous Song</option>
-                      <option value="balance">Audio Left/Right Balance</option>
-                    </select>
-                  </div>
-                  <div class="form-group">
-                    <label>Fast Scroll Hold Key (2.5x)</label>
-                    <select class="form-control" id="z-coarse-mod">
-                      <option value="shift">Shift</option>
-                      <option value="ctrl">Ctrl</option>
-                      <option value="alt">Alt</option>
-                      <option value="none">None</option>
-                    </select>
-                  </div>
-                  <div class="form-group">
-                    <label>Slow Precise Hold Key (0.25x)</label>
-                    <select class="form-control" id="z-fine-mod">
-                      <option value="ctrl">Ctrl</option>
-                      <option value="shift">Shift</option>
-                      <option value="alt">Alt</option>
-                      <option value="none">None</option>
-                    </select>
-                  </div>
+                <div style="margin-top: 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                  <span style="font-size: 11px; color: var(--text-secondary);">Need to move a floating area?</span>
+                  <button type="button" class="btn btn-sm btn-primary" id="z-drag-screen-btn">✋ Move / Resize on Screen</button>
                 </div>
               </div>
 
-              <!-- Sub-tab 3: Look & Safety Limits -->
-              <div class="subtab-pane" id="ztab-look">
-                <div class="form-row">
-                  <div class="form-group">
-                    <label>How This Area Looks</label>
-                    <select class="form-control" id="z-mode">
-                      <option value="invisible">Completely Invisible</option>
-                      <option value="faint_tint">Light Transparent Tint</option>
-                      <option value="outline_on_hover">Show Border on Mouse Hover</option>
-                      <option value="always_visible">Always Visible</option>
-                    </select>
-                  </div>
-                  <div class="form-group">
-                    <label>Visibility Strength (<span id="opacity-val">25%</span>)</label>
-                    <input type="range" class="vol-slider" style="width: 100%; margin-top: 8px;" id="z-opacity" min="0" max="100" value="25" />
-                  </div>
+              <!-- Sound Options -->
+              <div class="form-row">
+                <div class="form-group">
+                  <label>What Should This Area Control?</label>
+                  <select class="form-control" id="z-target">
+                    <option value="master">All Computer Sound (Master)</option>
+                    <option value="mic">Microphone Volume</option>
+                    <option value="app_under_cursor">App Under Mouse Pointer</option>
+                    <option value="app">A Specific App</option>
+                  </select>
                 </div>
+                <div class="form-group" id="app-select-group" style="display: none;">
+                  <label>Choose App</label>
+                  <select class="form-control" id="z-app-target"></select>
+                </div>
+                <div class="form-group">
+                  <label>Volume Step Per Scroll (<span id="step-val" style="color: var(--accent);">2%</span>)</label>
+                  <input type="range" class="vol-slider" style="width: 100%; margin-top: 8px;" id="z-step" min="1" max="15" value="2" />
+                </div>
+              </div>
 
-                <div class="form-row">
-                  <div class="form-group">
-                    <label>Shape</label>
-                    <select class="form-control" id="z-shape">
-                      <option value="rectangle">Rectangle (Best for Bars)</option>
-                      <option value="rounded">Rounded Corners</option>
-                      <option value="circle">Circle</option>
-                      <option value="screen_edge_strip">Screen Edge Strip</option>
-                    </select>
-                  </div>
-                  <div class="form-group" id="radius-group" style="display: none;">
-                    <label>Corner Roundness (px)</label>
-                    <input type="number" class="form-control" id="z-radius" min="2" max="100" value="12" />
-                  </div>
-                  <div class="form-group" id="strip-group" style="display: none;">
-                    <label>Pinned Edge</label>
-                    <select class="form-control" id="z-edge">
-                      <option value="top">Top Edge</option>
-                      <option value="bottom">Bottom Edge</option>
-                      <option value="left">Left Edge</option>
-                      <option value="right">Right Edge</option>
-                    </select>
-                  </div>
+              <div class="switch-row">
+                <div>
+                  <span class="switch-label-title">Middle-Click to Mute / Unmute</span>
+                  <span class="switch-label-sub">Press the scroll wheel button inside this area to mute</span>
                 </div>
+                <input type="checkbox" class="toggle-switch" id="z-middle-mute" />
+              </div>
+              <div class="switch-row">
+                <div>
+                  <span class="switch-label-title">Flip Scroll Direction</span>
+                  <span class="switch-label-sub">Swap scroll up and scroll down</span>
+                </div>
+                <input type="checkbox" class="toggle-switch" id="z-invert" />
+              </div>
 
-                <div class="form-row">
-                  <div class="form-group">
-                    <label>Lowest Allowed Volume (<span id="min-vol-val">0%</span>)</label>
-                    <input type="range" class="vol-slider" style="width: 100%;" id="z-min-vol" min="0" max="100" value="0" />
-                  </div>
-                  <div class="form-group">
-                    <label>Highest Allowed Volume (<span id="max-vol-val">100%</span>)</label>
-                    <input type="range" class="vol-slider" style="width: 100%;" id="z-max-vol" min="0" max="100" value="100" />
-                  </div>
-                  <div class="form-group">
-                    <label>Prevent Sudden Loud Jumps</label>
-                    <select class="form-control" id="z-soft-start">
-                      <option value="none">No Limit</option>
-                      <option value="0.05">Max 5% jump at once</option>
-                      <option value="0.08">Max 8% jump at once</option>
-                      <option value="0.10">Max 10% jump at once</option>
-                      <option value="0.15">Max 15% jump at once</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div class="switch-row">
-                  <span class="switch-label-title">Flash Area Light When Scrolling</span>
-                  <input type="checkbox" class="toggle-switch" id="z-pulse-tint" />
-                </div>
-                <div class="switch-row">
-                  <span class="switch-label-title">Play Gentle Click Sound on Scroll</span>
-                  <input type="checkbox" class="toggle-switch" id="z-tick-sound" />
-                </div>
+              <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-subtle); display: flex; justify-content: flex-end;">
+                <button type="button" class="btn btn-sm" id="open-advanced-link">More Area & Safety Options → Advanced</button>
               </div>
             </div>
           </section>
@@ -1332,9 +1252,9 @@ async function initSettingsView() {
             <div class="panel-header">
               <div>
                 <h2 class="panel-title">Volume Popup (OSD)</h2>
-                <p class="panel-subtitle">Choose from 18 styles, screen position, colors, and size.</p>
+                <p class="panel-subtitle">Choose a style, screen position, color, and size.</p>
               </div>
-              <button class="btn btn-sm btn-primary" id="test-osd-btn">🚀 Show on Screen Now</button>
+              <button class="btn btn-sm btn-primary" id="test-osd-btn">🚀 Show on Screen</button>
             </div>
 
             <!-- Live Preview -->
@@ -1352,7 +1272,7 @@ async function initSettingsView() {
               <div class="osd-themes-grid" id="osd-themes-grid"></div>
             </div>
 
-            <!-- Position, Color & Options -->
+            <!-- Position, Color & Size -->
             <div class="card">
               <div class="grid-2" style="align-items: start; gap: 14px;">
                 <div>
@@ -1392,27 +1312,15 @@ async function initSettingsView() {
                   </div>
                 </div>
               </div>
-
-              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-subtle);">
-                <label style="display: flex; align-items: center; gap: 7px; font-size: 12px; cursor: pointer;">
-                  <input type="checkbox" id="g-osd-hide-fullscreen" /> Hide in Fullscreen Apps
-                </label>
-                <label style="display: flex; align-items: center; gap: 7px; font-size: 12px; cursor: pointer;">
-                  <input type="checkbox" id="g-osd-show-target" /> Show Device/Area Name
-                </label>
-                <label style="display: flex; align-items: center; gap: 7px; font-size: 12px; cursor: pointer;">
-                  <input type="checkbox" id="g-osd-show-pct" /> Show Percentage Number
-                </label>
-              </div>
             </div>
           </section>
 
-          <!-- ==================== TAB 4: SOUND MIXER ==================== -->
+          <!-- ==================== TAB 4: MIXER ==================== -->
           <section class="tab-panel" id="tab-mixer">
             <div class="panel-header">
               <div>
                 <h2 class="panel-title">Sound Mixer</h2>
-                <p class="panel-subtitle">Control speakers, microphone, individual apps, and night limit.</p>
+                <p class="panel-subtitle">Adjust speakers, microphone, or individual running apps.</p>
               </div>
               <button class="btn btn-sm" id="refresh-mixer-btn">🔄 Refresh Apps</button>
             </div>
@@ -1441,6 +1349,142 @@ async function initSettingsView() {
                 <div style="font-size: 12px; color: var(--text-secondary);">Loading running audio apps...</div>
               </div>
             </div>
+          </section>
+
+          <!-- ==================== TAB 5: ADVANCED FEATURES ==================== -->
+          <section class="tab-panel" id="tab-advanced">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Advanced Features</h2>
+                <p class="panel-subtitle">Fine coordinates, visuals, volume limits, night cap, profiles, backups, and diagnostics.</p>
+              </div>
+            </div>
+
+            <!-- Selected Area Fine-Tuning -->
+            <div class="card" id="adv-area-card">
+              <div class="card-title">
+                <span>Selected Area Fine-Tuning: <strong id="adv-area-name" style="color: var(--accent);">None</strong></span>
+                <button type="button" class="btn btn-sm" id="dup-zone-btn">Duplicate Area</button>
+              </div>
+
+              <div id="adv-area-controls">
+                <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px;">
+                  <span style="font-size: 11.5px; color: var(--text-secondary);">Exact Coordinates:</span>
+                  <span style="font-size: 11.5px;">X</span>
+                  <input type="number" class="form-control number-compact" id="z-x" style="width: 72px;" />
+                  <span style="font-size: 11.5px;">Y</span>
+                  <input type="number" class="form-control number-compact" id="z-y" style="width: 72px;" />
+                  <button type="button" class="btn btn-sm" id="recenter-btn">Center on Screen</button>
+                </div>
+
+                <div class="form-row">
+                  <div class="form-group">
+                    <label>Shape</label>
+                    <select class="form-control" id="z-shape">
+                      <option value="rectangle">Rectangle (Best for Bars)</option>
+                      <option value="rounded">Rounded Corners</option>
+                      <option value="circle">Circle</option>
+                      <option value="screen_edge_strip">Screen Edge Strip</option>
+                    </select>
+                  </div>
+                  <div class="form-group" id="radius-group" style="display: none;">
+                    <label>Corner Roundness (px)</label>
+                    <input type="number" class="form-control" id="z-radius" min="2" max="100" value="12" />
+                  </div>
+                  <div class="form-group" id="strip-group" style="display: none;">
+                    <label>Pinned Edge</label>
+                    <select class="form-control" id="z-edge">
+                      <option value="top">Top Edge</option>
+                      <option value="bottom">Bottom Edge</option>
+                      <option value="left">Left Edge</option>
+                      <option value="right">Right Edge</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="form-row">
+                  <div class="form-group">
+                    <label>Overlay Visibility Style</label>
+                    <select class="form-control" id="z-mode">
+                      <option value="invisible">Completely Invisible</option>
+                      <option value="faint_tint">Light Transparent Tint</option>
+                      <option value="outline_on_hover">Show Border on Hover</option>
+                      <option value="always_visible">Always Visible</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label>Visibility Opacity (<span id="opacity-val">25%</span>)</label>
+                    <input type="range" class="vol-slider" style="width: 100%; margin-top: 8px;" id="z-opacity" min="0" max="100" value="25" />
+                  </div>
+                </div>
+
+                <div class="form-row">
+                  <div class="form-group">
+                    <label>Side-Wheel Tilt Action</label>
+                    <select class="form-control" id="z-horiz-action">
+                      <option value="none">Do Nothing</option>
+                      <option value="media_track">Next / Previous Song</option>
+                      <option value="balance">Audio Left/Right Balance</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label>Fast Scroll Hold Key (2.5x)</label>
+                    <select class="form-control" id="z-coarse-mod">
+                      <option value="shift">Shift</option>
+                      <option value="ctrl">Ctrl</option>
+                      <option value="alt">Alt</option>
+                      <option value="none">None</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label>Slow Precise Hold Key (0.25x)</label>
+                    <select class="form-control" id="z-fine-mod">
+                      <option value="ctrl">Ctrl</option>
+                      <option value="shift">Shift</option>
+                      <option value="alt">Alt</option>
+                      <option value="none">None</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="form-row">
+                  <div class="form-group">
+                    <label>Minimum Volume (<span id="min-vol-val">0%</span>)</label>
+                    <input type="range" class="vol-slider" style="width: 100%;" id="z-min-vol" min="0" max="100" value="0" />
+                  </div>
+                  <div class="form-group">
+                    <label>Maximum Volume (<span id="max-vol-val">100%</span>)</label>
+                    <input type="range" class="vol-slider" style="width: 100%;" id="z-max-vol" min="0" max="100" value="100" />
+                  </div>
+                  <div class="form-group">
+                    <label>Prevent Sudden Loud Jumps</label>
+                    <select class="form-control" id="z-soft-start">
+                      <option value="none">No Limit</option>
+                      <option value="0.05">Max 5% jump</option>
+                      <option value="0.08">Max 8% jump</option>
+                      <option value="0.10">Max 10% jump</option>
+                      <option value="0.15">Max 15% jump</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="switch-row">
+                  <div>
+                    <span class="switch-label-title">Speed Boost When Scrolling Fast</span>
+                    <span class="switch-label-sub">Spin faster to jump larger volume steps</span>
+                  </div>
+                  <input type="checkbox" class="toggle-switch" id="z-accel" />
+                </div>
+                <div class="switch-row">
+                  <span class="switch-label-title">Flash Area Tint When Scrolling</span>
+                  <input type="checkbox" class="toggle-switch" id="z-pulse-tint" />
+                </div>
+                <div class="switch-row">
+                  <span class="switch-label-title">Play Gentle Click Sound on Scroll</span>
+                  <input type="checkbox" class="toggle-switch" id="z-tick-sound" />
+                </div>
+              </div>
+            </div>
 
             <!-- Night Quiet Hours -->
             <div class="card">
@@ -1449,53 +1493,54 @@ async function initSettingsView() {
                 <input type="checkbox" class="toggle-switch" id="night-enable" />
               </div>
               <p style="font-size: 11.5px; color: var(--text-secondary); margin: 0 0 10px 0;">
-                Keep volume from getting too loud late at night while scrolling.
+                Cap maximum scroll volume automatically during late-night hours.
               </p>
               <div class="form-row" style="margin-bottom: 0;">
                 <div class="form-group">
-                  <label>Start Time (24-Hour)</label>
+                  <label>Start Hour (0-23)</label>
                   <input type="number" class="form-control" id="night-start" min="0" max="23" value="22" />
                 </div>
                 <div class="form-group">
-                  <label>End Time (24-Hour)</label>
+                  <label>End Hour (0-23)</label>
                   <input type="number" class="form-control" id="night-end" min="0" max="23" value="7" />
                 </div>
                 <div class="form-group">
-                  <label>Maximum Allowed (<span id="night-cap-val" style="color: var(--accent);">30%</span>)</label>
+                  <label>Max Allowed (<span id="night-cap-val" style="color: var(--accent);">30%</span>)</label>
                   <input type="range" class="vol-slider" style="width: 100%; margin-top: 8px;" id="night-cap" min="5" max="100" value="30" />
                 </div>
               </div>
             </div>
-          </section>
 
-          <!-- ==================== TAB 5: STARTUP & RULES ==================== -->
-          <section class="tab-panel" id="tab-settings">
-            <div class="panel-header">
-              <div>
-                <h2 class="panel-title">Startup & Rules</h2>
-                <p class="panel-subtitle">Auto-start behavior, saved layouts, backups, and safety.</p>
-              </div>
-            </div>
-
-            <!-- Auto-Start -->
+            <!-- Rules & Popup Details -->
             <div class="card">
               <div class="card-title">
-                <span>Windows Auto-Start</span>
+                <span>Startup, Fullscreen & Popup Details</span>
                 <span id="autostart-badge" class="zone-pill" style="font-size: 10.5px; padding: 2px 8px;">Checking...</span>
               </div>
               <div class="switch-row">
                 <div>
-                  <span class="switch-label-title">Start Volume 3 Automatically When PC Turns On</span>
-                  <span class="switch-label-sub">Starts quietly in the taskbar tray (with no window popup)</span>
+                  <span class="switch-label-title">Start Automatically With Windows</span>
+                  <span class="switch-label-sub">Launches silently in the taskbar tray</span>
                 </div>
                 <input type="checkbox" class="toggle-switch" id="g-autostart" />
               </div>
               <div class="switch-row">
                 <div>
-                  <span class="switch-label-title">Pause Scroll Areas During Fullscreen Games / Videos</span>
-                  <span class="switch-label-sub">Normal mouse wheel behavior returns automatically in fullscreen</span>
+                  <span class="switch-label-title">Pause Scroll Areas in Fullscreen Games / Videos</span>
+                  <span class="switch-label-sub">Restores normal scroll behavior in fullscreen apps</span>
                 </div>
                 <input type="checkbox" class="toggle-switch" id="g-fullscreen-disable" />
+              </div>
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-subtle);">
+                <label style="display: flex; align-items: center; gap: 7px; font-size: 12px; cursor: pointer;">
+                  <input type="checkbox" id="g-osd-hide-fullscreen" /> Hide Popup in Fullscreen
+                </label>
+                <label style="display: flex; align-items: center; gap: 7px; font-size: 12px; cursor: pointer;">
+                  <input type="checkbox" id="g-osd-show-target" /> Show Area / App Name
+                </label>
+                <label style="display: flex; align-items: center; gap: 7px; font-size: 12px; cursor: pointer;">
+                  <input type="checkbox" id="g-osd-show-pct" /> Show Percentage Number
+                </label>
               </div>
             </div>
 
@@ -1511,41 +1556,11 @@ async function initSettingsView() {
               </div>
             </div>
 
-            <!-- Backup & Reset -->
+            <!-- System Check, Shortcuts & Tools -->
             <div class="card">
-              <div class="card-title">Backup & Tools</div>
-              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                <button class="btn btn-sm" id="export-btn">Export Backup</button>
-                <button class="btn btn-sm" id="import-btn">Restore Backup</button>
-                <button class="btn btn-sm" id="open-logs-btn">Open Log Folder</button>
-                <button class="btn btn-sm btn-danger" id="panic-now-btn">Emergency Stop Hooks</button>
-                <button class="btn btn-sm btn-danger" id="reset-btn">Reset Everything</button>
-              </div>
-            </div>
-          </section>
-
-          <!-- ==================== TAB 6: STATUS & HELP ==================== -->
-          <section class="tab-panel" id="tab-help">
-            <div class="panel-header">
-              <div>
-                <h2 class="panel-title">Status & Easy Guide</h2>
-                <p class="panel-subtitle">Everything you need to know at a glance.</p>
-              </div>
-            </div>
-
-            <div class="card">
-              <div class="card-title">How Volume 3 Works (3 Simple Steps)</div>
-              <div style="font-size: 12.5px; color: var(--text-secondary); line-height: 1.65;">
-                1. Go to <strong>Quick Start</strong> and pick <strong>Windows Taskbar</strong> (or any screen edge).<br/>
-                2. Move your mouse cursor onto that taskbar or screen edge.<br/>
-                3. Roll your mouse wheel <strong>Up</strong> or <strong>Down</strong> to raise or lower sound — normal clicks still pass right through to Windows!
-              </div>
-            </div>
-
-            <div class="card">
-              <div class="card-title">System Check</div>
+              <div class="card-title">System Status, Shortcuts & Tools</div>
               <div class="switch-row">
-                <span class="switch-label-title">Mouse Wheel Detector</span>
+                <span class="switch-label-title">Mouse Wheel Hook</span>
                 <span id="status-hook-text" style="font-size: 12px; font-weight: 700; color: #10b981;">Active</span>
               </div>
               <div class="switch-row">
@@ -1556,14 +1571,17 @@ async function initSettingsView() {
                 <span class="switch-label-title">Administrator Mode</span>
                 <span id="status-admin-text" style="font-size: 12px; font-weight: 700;">Checking...</span>
               </div>
-            </div>
-
-            <div class="card">
-              <div class="card-title">Helpful Keyboard Shortcuts</div>
-              <div style="font-size: 12px; color: var(--text-secondary); line-height: 1.7;">
-                • <code>Ctrl + Alt + V</code> — Show or hide scroll areas on screen for dragging.<br/>
-                • <code>Ctrl + Alt + Shift + Esc</code> — Emergency Stop (instantly turns off mouse hooks).<br/>
-                • Closing this window hides Volume 3 safely in the taskbar tray (right-click tray icon to Quit).
+              <div style="font-size: 11.5px; color: var(--text-secondary); line-height: 1.65; margin: 10px 0;">
+                • <code>Ctrl + Alt + V</code> — Toggle drag/edit overlay boxes.<br/>
+                • <code>Ctrl + Alt + Shift + Esc</code> — Emergency Stop (disables mouse hooks).<br/>
+                • Closing the window keeps Volume 3 running quietly in the tray.
+              </div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button class="btn btn-sm" id="export-btn">Export Backup</button>
+                <button class="btn btn-sm" id="import-btn">Restore Backup</button>
+                <button class="btn btn-sm" id="open-logs-btn">Open Log Folder</button>
+                <button class="btn btn-sm btn-danger" id="panic-now-btn">Emergency Stop Hooks</button>
+                <button class="btn btn-sm btn-danger" id="reset-btn">Reset Everything</button>
               </div>
             </div>
           </section>
@@ -1587,6 +1605,22 @@ async function initSettingsView() {
   let settings: Settings | null = null;
   let selectedZoneIndex = 0;
   let audioApps: AppAudioSession[] = [];
+  let screenBounds: ScreenBounds = {
+    x: 0,
+    y: 0,
+    width: Math.round((window.screen.width || 1366) * (window.devicePixelRatio || 1)),
+    height: Math.round((window.screen.height || 768) * (window.devicePixelRatio || 1)),
+    scale_factor: window.devicePixelRatio || 1,
+  };
+
+  async function refreshScreenBounds() {
+    try {
+      const b = await invoke<ScreenBounds>("get_screen_bounds");
+      if (b && b.width > 0 && b.height > 0) {
+        screenBounds = b;
+      }
+    } catch {}
+  }
 
   // Sidebar Tab Switching
   document.querySelectorAll(".v2-nav-item").forEach((btn) => {
@@ -1599,19 +1633,12 @@ async function initSettingsView() {
       document.getElementById(`tab-${tab}`)?.classList.add("active");
 
       if (tab === "mixer") refreshMixer();
-      if (tab === "help") refreshSystemCheck();
+      if (tab === "advanced") refreshSystemCheck();
     });
   });
 
-  // Scroll Areas Sub-tabs Switching
-  document.querySelectorAll("[data-ztab]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const target = (btn as HTMLElement).dataset.ztab;
-      document.querySelectorAll("[data-ztab]").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      document.querySelectorAll(".subtab-pane").forEach((p) => p.classList.remove("active"));
-      document.getElementById(`ztab-${target}`)?.classList.add("active");
-    });
+  document.getElementById("open-advanced-link")?.addEventListener("click", () => {
+    document.querySelector<HTMLElement>('.v2-nav-item[data-tab="advanced"]')?.click();
   });
 
   async function syncAutostartUI() {
@@ -1646,6 +1673,7 @@ async function initSettingsView() {
 
   async function loadSettings() {
     try {
+      await refreshScreenBounds();
       settings = await invoke<Settings>("get_settings");
       if (selectedZoneIndex >= settings.zones.length) {
         selectedZoneIndex = Math.max(0, settings.zones.length - 1);
@@ -1708,12 +1736,16 @@ async function initSettingsView() {
   }
 
   function detectEdge(z: ZoneConfig): string {
-    const screenW = window.screen.width || 1366;
-    const screenH = window.screen.height || 768;
-    if (z.rect.y >= screenH - 120 && z.rect.width >= screenW * 0.7) return "bottom";
-    if (z.rect.y <= 40 && z.rect.width >= screenW * 0.7) return "top";
-    if (z.rect.x <= 40 && z.rect.height >= screenH * 0.7) return "left";
-    if (z.rect.x >= screenW - 120 && z.rect.height >= screenH * 0.7) return "right";
+    const sx = screenBounds.x;
+    const sy = screenBounds.y;
+    const sw = screenBounds.width;
+    const sh = screenBounds.height;
+    const scale = screenBounds.scale_factor || 1;
+
+    if (z.rect.y >= sy + sh - Math.round(160 * scale) && z.rect.width >= sw * 0.65) return "bottom";
+    if (z.rect.y <= sy + Math.round(50 * scale) && z.rect.width >= sw * 0.65) return "top";
+    if (z.rect.x <= sx + Math.round(50 * scale) && z.rect.height >= sh * 0.65) return "left";
+    if (z.rect.x >= sx + sw - Math.round(160 * scale) && z.rect.height >= sh * 0.65) return "right";
     return "center";
   }
 
@@ -1722,11 +1754,9 @@ async function initSettingsView() {
     const anyOn = settings.zones.some((z) => z.enabled);
     const qZones = document.getElementById("q-zones-enabled") as HTMLInputElement | null;
     const qOsd = document.getElementById("q-osd-enabled") as HTMLInputElement | null;
-    const qFs = document.getElementById("q-fullscreen") as HTMLInputElement | null;
 
     if (qZones) qZones.checked = anyOn;
     if (qOsd) qOsd.checked = settings.osd?.enabled ?? true;
-    if (qFs) qFs.checked = settings.fullscreen_rule?.disable_in_fullscreen ?? true;
 
     const firstZone = settings.zones[selectedZoneIndex] || settings.zones[0];
     const activeEdge = firstZone ? detectEdge(firstZone) : "";
@@ -1802,13 +1832,23 @@ async function initSettingsView() {
 
   function renderInspector() {
     const inspector = document.getElementById("zone-inspector")!;
+    const advAreaName = document.getElementById("adv-area-name");
+    const advAreaControls = document.getElementById("adv-area-controls") as HTMLElement | null;
+    const dupBtn = document.getElementById("dup-zone-btn") as HTMLButtonElement | null;
+
     if (!settings || settings.zones.length === 0 || !settings.zones[selectedZoneIndex]) {
       inspector.style.display = "none";
+      if (advAreaName) advAreaName.textContent = "None (Create an area first)";
+      if (advAreaControls) advAreaControls.style.display = "none";
+      if (dupBtn) dupBtn.disabled = true;
       return;
     }
 
     const z = settings.zones[selectedZoneIndex];
     inspector.style.display = "block";
+    if (advAreaName) advAreaName.textContent = z.name;
+    if (advAreaControls) advAreaControls.style.display = "block";
+    if (dupBtn) dupBtn.disabled = false;
 
     (document.getElementById("z-name") as HTMLInputElement).value = z.name;
     (document.getElementById("z-enabled") as HTMLInputElement).checked = z.enabled;
@@ -1844,7 +1884,7 @@ async function initSettingsView() {
     (document.getElementById("z-w") as HTMLInputElement).value = `${z.rect.width}`;
     (document.getElementById("z-h") as HTMLInputElement).value = `${z.rect.height}`;
 
-    const screenW = window.screen.width || 1366;
+    const sw = screenBounds.width;
     const currentEdge = detectEdge(z);
 
     const badge = document.getElementById("active-edge-badge");
@@ -1865,16 +1905,19 @@ async function initSettingsView() {
     });
 
     const hSlider = document.getElementById("z-height-slider") as HTMLInputElement;
-    if (hSlider) hSlider.value = `${Math.min(140, Math.max(12, z.rect.height))}`;
+    if (hSlider) {
+      hSlider.max = `${Math.max(160, Math.min(400, z.rect.height + 40))}`;
+      hSlider.value = `${Math.max(12, z.rect.height)}`;
+    }
     document.getElementById("height-val-display")!.textContent = `${z.rect.height}px`;
 
     const wSlider = document.getElementById("z-width-slider") as HTMLInputElement;
     if (wSlider) {
-      wSlider.max = `${screenW}`;
-      wSlider.value = `${Math.min(screenW, Math.max(100, z.rect.width))}`;
+      wSlider.max = `${sw}`;
+      wSlider.value = `${Math.min(sw, Math.max(100, z.rect.width))}`;
     }
     document.getElementById("width-val-display")!.textContent =
-      z.rect.width >= screenW - 10 ? "100% (Full Width)" : `${z.rect.width}px`;
+      z.rect.width >= sw - 12 ? "100% (Full Width)" : `${z.rect.width}px`;
 
     (document.getElementById("z-shape") as HTMLSelectElement).value = z.shape.type;
     document.getElementById("radius-group")!.style.display = z.shape.type === "rounded" ? "block" : "none";
@@ -2118,15 +2161,23 @@ async function initSettingsView() {
     await syncAutostartUI();
   }
 
-  // Apply Area Edge (bottom taskbar, top, left, right, center)
+  // Apply Area Edge (bottom taskbar, top, left, right, center floating) using physical screenBounds
   async function applyAreaEdge(edge: string, targetZoneIndex?: number) {
     if (!settings) return;
+    await refreshScreenBounds();
+    const sx = screenBounds.x;
+    const sy = screenBounds.y;
+    const sw = screenBounds.width;
+    const sh = screenBounds.height;
+    const scale = screenBounds.scale_factor || 1;
+    const defaultTaskbarH = Math.round(48 * scale);
+
     if (settings.zones.length === 0) {
       settings.zones.push({
         id: `zone-${Date.now()}`,
         name: "Windows Taskbar",
         monitor_id: null,
-        rect: { x: 0, y: 724, width: 1366, height: 44 },
+        rect: { x: sx, y: sy + sh - defaultTaskbarH, width: sw, height: defaultTaskbarH },
         shape: { type: "rectangle" },
         visual_mode: "invisible",
         opacity: 0.25,
@@ -2151,36 +2202,74 @@ async function initSettingsView() {
 
     const idx = targetZoneIndex ?? selectedZoneIndex;
     const z = settings.zones[idx] || settings.zones[0];
-    const screenW = window.screen.width || 1366;
-    const screenH = window.screen.height || 768;
+    const prevEdge = detectEdge(z);
 
     if (edge === "bottom") {
-      const h = Math.max(30, Math.min(64, z.rect.height || 44));
-      z.rect = { x: 0, y: screenH - h, width: screenW, height: h };
+      const h =
+        prevEdge === "bottom"
+          ? Math.max(24, Math.min(Math.round(140 * scale), z.rect.height || defaultTaskbarH))
+          : defaultTaskbarH;
+      z.rect = { x: sx, y: sy + sh - h, width: sw, height: h };
       z.shape = { type: "rectangle" };
-      if (z.name.includes("Zone") || z.name.includes("Top") || z.name.includes("Left") || z.name.includes("Right")) {
+      z.visual_mode = "invisible";
+      z.pulse_tint = false;
+      if (z.name.includes("Zone") || z.name.includes("Top") || z.name.includes("Left") || z.name.includes("Right") || z.name.includes("Floating")) {
         z.name = "Windows Taskbar";
       }
     } else if (edge === "top") {
-      const h = Math.max(20, Math.min(60, z.rect.height || 30));
-      z.rect = { x: 0, y: 0, width: screenW, height: h };
+      const defaultTopH = Math.round(32 * scale);
+      const h =
+        prevEdge === "top"
+          ? Math.max(20, Math.min(Math.round(100 * scale), z.rect.height || defaultTopH))
+          : defaultTopH;
+      z.rect = { x: sx, y: sy, width: sw, height: h };
       z.shape = { type: "rectangle" };
-      if (z.name.includes("Taskbar") || z.name.includes("Left") || z.name.includes("Right")) {
+      z.visual_mode = "invisible";
+      z.pulse_tint = false;
+      if (z.name.includes("Taskbar") || z.name.includes("Left") || z.name.includes("Right") || z.name.includes("Floating")) {
         z.name = "Screen Top Bar";
       }
     } else if (edge === "left") {
-      const w = Math.max(16, Math.min(60, z.rect.width >= screenW * 0.5 ? 28 : z.rect.width));
-      z.rect = { x: 0, y: 0, width: w, height: screenH };
+      const defaultEdgeW = Math.round(32 * scale);
+      const w =
+        prevEdge === "left"
+          ? Math.max(16, Math.min(Math.round(100 * scale), z.rect.width || defaultEdgeW))
+          : defaultEdgeW;
+      z.rect = { x: sx, y: sy, width: w, height: sh };
       z.shape = { type: "rectangle" };
+      z.visual_mode = "invisible";
+      z.pulse_tint = false;
+      if (z.name.includes("Taskbar") || z.name.includes("Top") || z.name.includes("Right") || z.name.includes("Floating")) {
+        z.name = "Left Edge Strip";
+      }
     } else if (edge === "right") {
-      const w = Math.max(16, Math.min(60, z.rect.width >= screenW * 0.5 ? 28 : z.rect.width));
-      z.rect = { x: screenW - w, y: 0, width: w, height: screenH };
+      const defaultEdgeW = Math.round(32 * scale);
+      const w =
+        prevEdge === "right"
+          ? Math.max(16, Math.min(Math.round(100 * scale), z.rect.width || defaultEdgeW))
+          : defaultEdgeW;
+      z.rect = { x: sx + sw - w, y: sy, width: w, height: sh };
       z.shape = { type: "rectangle" };
+      z.visual_mode = "invisible";
+      z.pulse_tint = false;
+      if (z.name.includes("Taskbar") || z.name.includes("Top") || z.name.includes("Left") || z.name.includes("Floating")) {
+        z.name = "Right Edge Strip";
+      }
     } else if (edge === "center") {
-      const w = 420;
-      const h = 180;
-      z.rect = { x: Math.round((screenW - w) / 2), y: Math.round((screenH - h) / 2), width: w, height: h };
+      const w = Math.round(400 * scale);
+      const h = Math.round(160 * scale);
+      z.rect = {
+        x: sx + Math.round((sw - w) / 2),
+        y: sy + Math.round((sh - h) / 2),
+        width: w,
+        height: h,
+      };
       z.shape = { type: "rounded", radius: 14 };
+      z.visual_mode = "faint_tint";
+      z.pulse_tint = true;
+      if (z.name.includes("Taskbar") || z.name.includes("Top") || z.name.includes("Left") || z.name.includes("Right")) {
+        z.name = "Floating Box";
+      }
     }
 
     z.enabled = true;
@@ -2188,9 +2277,24 @@ async function initSettingsView() {
     renderInspector();
     renderQuickStart();
     try {
-      await invoke("update_zone_rect", { zoneId: z.id, rect: z.rect });
+      await invoke("update_zone_rect", { zoneId: z.id, rect: z.rect, fromWindow: false });
     } catch {}
     await save();
+
+    // Automatically open drag/edit handles for Floating Box, or exit edit mode for screen edges
+    if (edge === "center") {
+      try {
+        await invoke("set_edit_mode", { enabled: true });
+        settings.edit_mode = true;
+        renderHeader();
+      } catch {}
+    } else if (settings.edit_mode) {
+      try {
+        await invoke("set_edit_mode", { enabled: false });
+        settings.edit_mode = false;
+        renderHeader();
+      } catch {}
+    }
   }
 
   // Event Listeners
@@ -2303,11 +2407,12 @@ async function initSettingsView() {
   const hSlider = document.getElementById("z-height-slider") as HTMLInputElement;
   hSlider?.addEventListener("input", (e) => {
     if (!settings?.zones[selectedZoneIndex]) return;
-    const val = parseInt((e.target as HTMLInputElement).value) || 40;
+    const val = parseInt((e.target as HTMLInputElement).value) || 48;
     const z = settings.zones[selectedZoneIndex];
-    const screenH = window.screen.height || 768;
+    const bottomEdge = screenBounds.y + screenBounds.height;
+    const edge = detectEdge(z);
     z.rect.height = val;
-    if (z.rect.y > screenH - 140) z.rect.y = screenH - val;
+    if (edge === "bottom") z.rect.y = bottomEdge - val;
     document.getElementById("height-val-display")!.textContent = `${val}px`;
     (document.getElementById("z-h") as HTMLInputElement).value = `${val}`;
     (document.getElementById("z-y") as HTMLInputElement).value = `${z.rect.y}`;
@@ -2317,11 +2422,12 @@ async function initSettingsView() {
 
   document.getElementById("z-h")?.addEventListener("change", async (e) => {
     if (!settings?.zones[selectedZoneIndex]) return;
-    const val = Math.max(10, parseInt((e.target as HTMLInputElement).value) || 40);
+    const val = Math.max(10, parseInt((e.target as HTMLInputElement).value) || 48);
     const z = settings.zones[selectedZoneIndex];
-    const screenH = window.screen.height || 768;
+    const bottomEdge = screenBounds.y + screenBounds.height;
+    const edge = detectEdge(z);
     z.rect.height = val;
-    if (z.rect.y > screenH - 140) z.rect.y = screenH - val;
+    if (edge === "bottom") z.rect.y = bottomEdge - val;
     renderInspector();
     try { await invoke("update_zone_rect", { zoneId: z.id, rect: z.rect }); } catch {}
     await save();
@@ -2330,33 +2436,41 @@ async function initSettingsView() {
   const wSlider = document.getElementById("z-width-slider") as HTMLInputElement;
   wSlider?.addEventListener("input", (e) => {
     if (!settings?.zones[selectedZoneIndex]) return;
-    const val = parseInt((e.target as HTMLInputElement).value) || 1366;
+    const sw = screenBounds.width;
+    const val = parseInt((e.target as HTMLInputElement).value) || sw;
     const z = settings.zones[selectedZoneIndex];
-    const screenW = window.screen.width || 1366;
+    const edge = detectEdge(z);
     z.rect.width = val;
-    document.getElementById("width-val-display")!.textContent = val >= screenW - 10 ? "100% (Full Width)" : `${val}px`;
+    if (edge === "right") z.rect.x = screenBounds.x + sw - val;
+    document.getElementById("width-val-display")!.textContent = val >= sw - 12 ? "100% (Full Width)" : `${val}px`;
     (document.getElementById("z-w") as HTMLInputElement).value = `${val}`;
+    (document.getElementById("z-x") as HTMLInputElement).value = `${z.rect.x}`;
     sendThrottledRect(z.id, z.rect);
   });
   wSlider?.addEventListener("change", () => save());
 
   document.getElementById("z-w")?.addEventListener("change", async (e) => {
     if (!settings?.zones[selectedZoneIndex]) return;
-    const val = Math.max(40, parseInt((e.target as HTMLInputElement).value) || 1366);
-    settings.zones[selectedZoneIndex].rect.width = val;
+    const z = settings.zones[selectedZoneIndex];
+    const val = Math.max(40, parseInt((e.target as HTMLInputElement).value) || screenBounds.width);
+    const edge = detectEdge(z);
+    z.rect.width = val;
+    if (edge === "right") z.rect.x = screenBounds.x + screenBounds.width - val;
     renderInspector();
-    try { await invoke("update_zone_rect", { zoneId: settings.zones[selectedZoneIndex].id, rect: settings.zones[selectedZoneIndex].rect }); } catch {}
+    try { await invoke("update_zone_rect", { zoneId: z.id, rect: z.rect }); } catch {}
     await save();
   });
 
   document.querySelectorAll("[data-set-height]").forEach((chip) => {
     chip.addEventListener("click", async (e) => {
       if (!settings?.zones[selectedZoneIndex]) return;
-      const h = parseInt((e.currentTarget as HTMLElement).dataset.setHeight || "40");
+      const raw = (e.currentTarget as HTMLElement).dataset.setHeight || "48";
+      const scale = screenBounds.scale_factor || 1;
+      const h = raw === "taskbar" ? Math.round(48 * scale) : parseInt(raw) || 48;
       const z = settings.zones[selectedZoneIndex];
-      const screenH = window.screen.height || 768;
+      const edge = detectEdge(z);
       z.rect.height = h;
-      if (z.rect.y > screenH - 140) z.rect.y = screenH - h;
+      if (edge === "bottom") z.rect.y = screenBounds.y + screenBounds.height - h;
       renderInspector();
       try { await invoke("update_zone_rect", { zoneId: z.id, rect: z.rect }); } catch {}
       await save();
@@ -2368,10 +2482,12 @@ async function initSettingsView() {
       if (!settings?.zones[selectedZoneIndex]) return;
       const mode = (e.currentTarget as HTMLElement).dataset.setWidth || "full";
       const z = settings.zones[selectedZoneIndex];
-      const screenW = window.screen.width || 1366;
-      if (mode === "full") { z.rect.x = 0; z.rect.width = screenW; }
-      else if (mode === "half") { z.rect.width = Math.round(screenW / 2); z.rect.x = Math.round((screenW - z.rect.width) / 2); }
-      else { const w = parseInt(mode) || 600; z.rect.width = w; z.rect.x = Math.max(0, Math.round((screenW - w) / 2)); }
+      const sx = screenBounds.x;
+      const sw = screenBounds.width;
+      const scale = screenBounds.scale_factor || 1;
+      if (mode === "full") { z.rect.x = sx; z.rect.width = sw; }
+      else if (mode === "half") { z.rect.width = Math.round(sw / 2); z.rect.x = sx + Math.round((sw - z.rect.width) / 2); }
+      else { const w = Math.round((parseInt(mode) || 600) * scale); z.rect.width = Math.min(sw, w); z.rect.x = sx + Math.max(0, Math.round((sw - z.rect.width) / 2)); }
       renderInspector();
       try { await invoke("update_zone_rect", { zoneId: z.id, rect: z.rect }); } catch {}
       await save();
@@ -2392,8 +2508,8 @@ async function initSettingsView() {
   document.getElementById("recenter-btn")?.addEventListener("click", async () => {
     if (!settings?.zones[selectedZoneIndex]) return;
     const z = settings.zones[selectedZoneIndex];
-    z.rect.x = Math.max(0, Math.round(((window.screen.width || 1366) - z.rect.width) / 2));
-    z.rect.y = Math.max(0, Math.round(((window.screen.height || 768) - z.rect.height) / 2));
+    z.rect.x = screenBounds.x + Math.max(0, Math.round((screenBounds.width - z.rect.width) / 2));
+    z.rect.y = screenBounds.y + Math.max(0, Math.round((screenBounds.height - z.rect.height) / 2));
     renderInspector();
     try { await invoke("update_zone_rect", { zoneId: z.id, rect: z.rect }); } catch {}
     await save();
@@ -2529,14 +2645,23 @@ async function initSettingsView() {
   // Add / Copy / Delete Zones
   document.getElementById("add-zone-btn")?.addEventListener("click", async () => {
     if (!settings) return;
+    await refreshScreenBounds();
+    const scale = screenBounds.scale_factor || 1;
     const count = settings.zones.length;
-    const offset = (count % 6) * 32;
+    const offset = Math.round((count % 6) * 32 * scale);
+    const w = Math.round(360 * scale);
+    const h = Math.round(80 * scale);
     const newZone: ZoneConfig = {
       id: `zone-${Date.now()}`,
-      name: `Scroll Area ${count + 1}`,
+      name: `Floating Box ${count + 1}`,
       monitor_id: null,
-      rect: { x: 120 + offset, y: 120 + offset, width: 340, height: 64 },
-      shape: { type: "rectangle" },
+      rect: {
+        x: screenBounds.x + Math.round((screenBounds.width - w) / 2) + offset,
+        y: screenBounds.y + Math.round((screenBounds.height - h) / 2) + offset,
+        width: w,
+        height: h,
+      },
+      shape: { type: "rounded", radius: 14 },
       visual_mode: "faint_tint",
       opacity: 0.28,
       target: { kind: "master" },
@@ -2873,10 +2998,23 @@ async function initSettingsView() {
       renderHeader();
       renderQuickStart();
       renderZonePills();
-      if (!document.activeElement?.closest("#zone-inspector")) {
+      if (!document.activeElement?.closest("#zone-inspector, #adv-area-card")) {
         renderInspector();
       }
     } catch {}
+  }).catch(() => {});
+
+  listen<[string, Rect]>("zone-rect-synced", (evt) => {
+    const [zId, newRect] = evt.payload;
+    if (!settings) return;
+    const idx = settings.zones.findIndex((z) => z.id === zId);
+    if (idx !== -1) {
+      settings.zones[idx].rect = newRect;
+      if (idx === selectedZoneIndex) {
+        renderInspector();
+      }
+      renderQuickStart();
+    }
   }).catch(() => {});
 
   listen<[number, boolean]>("volume-synced", (evt) => {

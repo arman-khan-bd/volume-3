@@ -26,6 +26,44 @@ pub struct AppState {
     pub volume_backend: Mutex<Option<Box<dyn VolumeBackend>>>,
 }
 
+#[derive(serde::Serialize)]
+struct ScreenBounds {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    scale_factor: f64,
+}
+
+#[tauri::command]
+fn get_screen_bounds(app: AppHandle) -> ScreenBounds {
+    let monitor = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| app.available_monitors().ok()?.into_iter().next());
+
+    if let Some(m) = monitor {
+        let pos = m.position();
+        let size = m.size();
+        ScreenBounds {
+            x: pos.x,
+            y: pos.y,
+            width: size.width,
+            height: size.height,
+            scale_factor: m.scale_factor(),
+        }
+    } else {
+        ScreenBounds {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale_factor: 1.0,
+        }
+    }
+}
+
 fn sync_zone_windows(app: &AppHandle, zones: &[Zone], edit_mode: bool) {
     let visible_labels: Vec<String> = zones
         .iter()
@@ -325,27 +363,51 @@ fn update_zone_rect(
     state: State<AppState>,
     zone_id: String,
     rect: Rect,
+    from_window: Option<bool>,
 ) -> Result<(), String> {
     let mut settings = state.settings.lock().map_err(|e| e.to_string())?;
+    let edit_mode = settings.edit_mode;
     let clean_id = zone_id.trim_start_matches("zone-");
-    if let Some(zone) = settings.zones.iter_mut().find(|z| {
-        z.id == zone_id
-            || z.window_label() == zone_id
-            || z.id == clean_id
-            || z.window_label() == format!("zone-{zone_id}")
-    }) {
-        zone.rect = rect;
+    let matched_zone_id = settings
+        .zones
+        .iter_mut()
+        .find(|z| {
+            z.id == zone_id
+                || z.window_label() == zone_id
+                || z.id == clean_id
+                || z.window_label() == format!("zone-{zone_id}")
+        })
+        .map(|zone| {
+            zone.rect = rect;
+            if let zones::ZoneShape::ScreenEdgeStrip { edge, .. } = zone.shape {
+                let thickness = match edge {
+                    zones::ScreenEdge::Top | zones::ScreenEdge::Bottom => rect.height,
+                    zones::ScreenEdge::Left | zones::ScreenEdge::Right => rect.width,
+                };
+                zone.shape = zones::ZoneShape::ScreenEdgeStrip { edge, thickness };
+            }
 
-        if let Some(win) = app.get_webview_window(&zone.window_label()) {
-            let _ = win.set_position(Position::Physical(PhysicalPosition::new(rect.x, rect.y)));
-            let _ = win.set_size(Size::Physical(PhysicalSize::new(rect.width, rect.height)));
-        }
+            if !from_window.unwrap_or(false) && zone.should_show_window(edit_mode) {
+                if let Some(win) = app.get_webview_window(&zone.window_label()) {
+                    let pos = PhysicalPosition::new(rect.x, rect.y);
+                    let size = PhysicalSize::new(rect.width, rect.height);
+                    let _ = win.set_position(Position::Physical(pos));
+                    let _ = win.set_size(Size::Physical(size));
+                }
+            }
+            zone.id.clone()
+        });
 
+    if let Some(synced_id) = matched_zone_id {
         let _ = config::save_config(&settings);
         if let Ok(hook) = state.input_hook.lock() {
             hook.update_zones(settings.zones.clone());
         }
-        let _ = app.emit("settings-updated", ());
+        if from_window.unwrap_or(false) {
+            let _ = app.emit("zone-rect-synced", (synced_id, rect));
+        } else {
+            let _ = app.emit("settings-updated", ());
+        }
     }
     Ok(())
 }
@@ -781,6 +843,7 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             get_current_window_label,
+            get_screen_bounds,
             get_zone_config,
             get_edit_mode,
             toggle_edit_mode,
