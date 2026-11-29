@@ -621,8 +621,8 @@ mod native_highlight {
                 let mut rc = RECT::default();
                 if GetClientRect(hwnd, &mut rc).is_ok() {
                     // Sky blue fill + crisp bright #38bdf8 border (COLORREF = 0x00BBGGRR)
-                    let fill_brush = CreateSolidBrush(COLORREF(0x00C88218));
-                    let border_brush = CreateSolidBrush(COLORREF(0x00F8BD38));
+                    let fill_brush = CreateSolidBrush(COLORREF(0x00C8_8218));
+                    let border_brush = CreateSolidBrush(COLORREF(0x00F8_BD38));
                     let _ = FillRect(hdc, &rc, fill_brush);
                     let _ = FrameRect(hdc, &rc, border_brush);
                     let mut inner = rc;
