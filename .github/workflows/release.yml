@@ -57,6 +57,15 @@ jobs:
           Copy-Item "cpp/build/volume-3.exe" "release-out/Volume-3-portable-x64.exe" -Force
 
           # Build NSIS Setup Installer
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            $nsisDir = "C:\Program Files (x86)\NSIS"
+            if (Test-Path "$nsisDir\makensis.exe") {
+              $env:PATH = "$nsisDir;$env:PATH"
+            } else {
+              choco install nsis -y
+              $env:PATH = "C:\Program Files (x86)\NSIS;$env:PATH"
+            }
+          }
           makensis "/DAPP_VERSION=$ver" cpp/installer/volume3.nsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $setup = Get-Item "cpp/installer/Volume.3_${ver}_x64-setup.exe"

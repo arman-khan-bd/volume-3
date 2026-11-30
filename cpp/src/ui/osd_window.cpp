@@ -1,8 +1,20 @@
 #include "osd_window.hpp"
 
+#include <algorithm>
+// MSVC Windows SDK <gdiplus.h> relies on min/max macros when NOMINMAX is active.
+#if defined(_MSC_VER) && !defined(min)
+#define V3_TEMP_GDIPLUS_MINMAX
+#define min(a, b) (((a) < (b)) ? (a) : (b))
+#define max(a, b) (((a) > (b)) ? (a) : (b))
+#endif
+#include <ole2.h>
 #include <objidl.h>
 #include <gdiplus.h>
-#include <algorithm>
+#ifdef V3_TEMP_GDIPLUS_MINMAX
+#undef min
+#undef max
+#undef V3_TEMP_GDIPLUS_MINMAX
+#endif
 #include <cmath>
 #include <cstdio>
 #include <cwchar>

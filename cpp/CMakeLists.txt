@@ -5,9 +5,13 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 enable_testing()
 
-add_compile_definitions(UNICODE _UNICODE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+add_compile_definitions(UNICODE _UNICODE NOMINMAX _CRT_SECURE_NO_WARNINGS _WIN32_WINNT=0x0A00 WINVER=0x0A00)
 
 add_executable(test_core
     tests/test_core.cpp
@@ -29,10 +33,10 @@ if(WIN32)
         src/main.cpp
         resources/volume3.rc
     )
+    target_include_directories(volume-3 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/resources")
     if(MSVC)
         target_compile_options(volume-3 PRIVATE /O2 /W3 /utf-8)
-        set_property(TARGET volume-3 PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-        target_link_options(volume-3 PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:wWinMainCRTStartup)
+        target_link_options(volume-3 PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:wWinMainCRTStartup /MANIFEST:NO)
     else()
         target_compile_options(volume-3 PRIVATE -O2 -Wall -Wextra)
         target_link_options(volume-3 PRIVATE -mwindows -municode -static -static-libgcc -static-libstdc++ -s)
