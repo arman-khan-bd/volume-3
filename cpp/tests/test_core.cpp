@@ -106,10 +106,10 @@ static void test_config_roundtrip() {
     Settings parsed2 = ConfigStore::parse(ConfigStore::serialize(parsed), scr, 1.0f);
     assert(parsed2.osd.theme == OsdTheme::Web3CyberOrb);
 
-    parsed2.osd.theme = OsdTheme::NothingDotMatrix;
+    parsed2.osd.theme = OsdTheme::RetroPixelBit;
     Settings parsed3 = ConfigStore::parse(ConfigStore::serialize(parsed2), scr, 1.0f);
-    assert(parsed3.osd.theme == OsdTheme::NothingDotMatrix);
-    assert(kOsdThemeCount == 15);
+    assert(parsed3.osd.theme == OsdTheme::RetroPixelBit);
+    assert(kOsdThemeCount == 24);
 }
 
 int main() {

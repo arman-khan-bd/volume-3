@@ -36,6 +36,7 @@ public:
 
 private:
     static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    static LRESULT CALLBACK gallery_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     void build_controls(HWND hwnd);
     void switch_tab(int idx);
     void populate_controls();
@@ -48,8 +49,10 @@ private:
     void update_selected_dimensions(int w, int h, bool save_disk);
     void refresh_mixer_apps();
     void refresh_gallery_cards();
+    void scroll_gallery_to(int new_y);
 
     HWND hwnd_ = nullptr;
+    HWND gallery_scroll_hwnd_ = nullptr;
     HFONT font_normal_ = nullptr;
     HFONT font_bold_ = nullptr;
     HFONT font_title_ = nullptr;
@@ -66,7 +69,9 @@ private:
 
     int current_tab_ = 0;
     int selected_zone_ = 0;
-    int gallery_page_ = 0;
+    int gallery_scroll_y_ = 0;
+    int gallery_content_h_ = 0;
+    int gallery_view_h_ = 0;
     float gallery_preview_vol_ = 0.68f;
     bool gallery_preview_muted_ = false;
     bool populating_ = false;

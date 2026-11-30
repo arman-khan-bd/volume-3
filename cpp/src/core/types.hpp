@@ -60,9 +60,18 @@ enum class OsdTheme {
     MacDynamicIsland = 12,
     CyberpunkHud = 13,
     NothingDotMatrix = 14,
+    Web3PlasmaWave = 15,
+    CyberRadarRing = 16,
+    SynthwaveGrid = 17,
+    MinimalFloatingArc = 18,
+    HoloPrismBar = 19,
+    MatrixRainHud = 20,
+    LiquidGlassLight = 21,
+    StealthCarbonBar = 22,
+    RetroPixelBit = 23,
 };
 
-inline constexpr int kOsdThemeCount = 15;
+inline constexpr int kOsdThemeCount = 24;
 
 inline const wchar_t* osd_theme_name_w(OsdTheme t) noexcept {
     switch (t) {
@@ -81,6 +90,15 @@ inline const wchar_t* osd_theme_name_w(OsdTheme t) noexcept {
         case OsdTheme::MacDynamicIsland: return L"Dynamic Island Pill";
         case OsdTheme::CyberpunkHud: return L"Cyberpunk Terminal";
         case OsdTheme::NothingDotMatrix: return L"Dot Matrix Mono";
+        case OsdTheme::Web3PlasmaWave: return L"Plasma Wave HUD";
+        case OsdTheme::CyberRadarRing: return L"Cyber Radar Dial";
+        case OsdTheme::SynthwaveGrid: return L"Synthwave Sunset";
+        case OsdTheme::MinimalFloatingArc: return L"Floating Mini Arc";
+        case OsdTheme::HoloPrismBar: return L"Holo Prism Bar";
+        case OsdTheme::MatrixRainHud: return L"Matrix Rain HUD";
+        case OsdTheme::LiquidGlassLight: return L"Frosted Light Glass";
+        case OsdTheme::StealthCarbonBar: return L"Stealth Carbon Blade";
+        case OsdTheme::RetroPixelBit: return L"8-Bit Pixel Meter";
     }
     return L"Modern Dark Fluent";
 }

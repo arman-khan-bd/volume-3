@@ -15,9 +15,9 @@
 namespace v3 {
 
 static const wchar_t* kSettingsClass = L"V3CppSettingsWin";
+static const wchar_t* kGalleryScrollClass = L"V3CppGalleryViewport";
 static constexpr UINT WM_APP_SYNC_VOL = WM_APP + 55;
 static constexpr int kNavTabCount = 6;
-static constexpr int kGallerySlots = 9;
 
 // Web3 Obsidian + Cyber-Neon Palette
 static constexpr COLORREF COL_BG        = RGB(11, 15, 25);   // #0B0F19
@@ -108,15 +108,13 @@ enum CtrlId : int {
     ID_O_TARGET_CHK,
     ID_O_PCT_CHK,
 
-    // Tab 3: OSD Gallery (New Page)
+    // Tab 3: OSD Gallery (Single Scrollable Page — All Themes)
     ID_G_VOL_SLIDER = 1350,
     ID_G_VOL_LBL,
     ID_G_MUTE_BTN,
     ID_G_POP_BTN,
-    ID_G_PREV_PAGE,
-    ID_G_PAGE_LBL,
-    ID_G_NEXT_PAGE,
-    ID_G_CARD_0 = 1360, // .. 1368 (9 slots per page)
+    ID_G_INFO_LBL,
+    ID_G_CARD_0 = 1360, // .. ID_G_CARD_0 + kOsdThemeCount - 1
 
     // Tab 4: Audio Mixer
     ID_M_MASTER_MUTE = 1400,
@@ -410,6 +408,13 @@ LRESULT CALLBACK SettingsWindow::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             if (lp) self->handle_hscroll(reinterpret_cast<HWND>(lp), lp);
             return 0;
 
+        case WM_MOUSEWHEEL:
+            if (self->current_tab_ == 3 && self->gallery_scroll_hwnd_) {
+                SendMessageW(self->gallery_scroll_hwnd_, WM_MOUSEWHEEL, wp, lp);
+                return 0;
+            }
+            break;
+
         case WM_APP_SYNC_VOL: {
             if (!self->audio_) return 0;
             float vol = 0.5f;
@@ -451,6 +456,7 @@ LRESULT CALLBACK SettingsWindow::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             self->br_bg_ = self->br_sidebar_ = self->br_card_ = self->br_input_ = nullptr;
             self->ctrls_.clear();
             self->cards_.clear();
+            self->gallery_scroll_hwnd_ = nullptr;
             self->hwnd_ = nullptr;
             return 0;
     }
@@ -561,7 +567,7 @@ void SettingsWindow::handle_draw_item(const DRAWITEMSTRUCT* dis) {
 
     // Gallery card renders live GDI+ OSD preview directly
     if (kind == KIND_GALLERY_CARD) {
-        const int theme_idx = gallery_page_ * kGallerySlots + (id - ID_G_CARD_0);
+        const int theme_idx = id - ID_G_CARD_0;
         if (theme_idx >= 0 && theme_idx < kOsdThemeCount && settings_) {
             OsdDisplayParams dp;
             dp.config = settings_->osd;
@@ -812,7 +818,7 @@ void SettingsWindow::build_controls(HWND hwnd) {
     add_card(0, 214, 436, 616, 126, L"Quick Tips & Shortcuts");
     add_ctrl(0, true, WC_STATICW,
         L"Move your mouse over the selected taskbar/screen edge and spin the wheel to adjust volume.\n"
-        L"Check the new 'OSD Gallery' page on the left to preview all 15 popup themes live!\n"
+        L"Check the 'OSD Gallery' page on the left to scroll and preview all 24 popup themes live on one page!\n"
         L"Hotkeys: Ctrl+Alt+V toggles area highlights  |  Ctrl+Alt+Shift+Esc emergency-stops mouse hooks.",
         0, 230, 470, 584, 78, ID_Q_STATUS_LBL);
 
@@ -892,24 +898,65 @@ void SettingsWindow::build_controls(HWND hwnd) {
     add_toggle(2, true, L"Show Target Name in Popup (e.g. Chrome / Master)", 230, 468, 440, 28, ID_O_TARGET_CHK);
     add_toggle(2, true, L"Show Percentage Readout (%) in Popup", 230, 502, 420, 28, ID_O_PCT_CHK);
 
-    // ==================== TAB 3: OSD GALLERY (NEW PREVIEW PAGE) ====================
+    // ==================== TAB 3: OSD GALLERY (ONE SCROLLABLE PAGE) ====================
     add_card(3, 214, 70, 616, 54, nullptr);
     add_ctrl(3, true, WC_STATICW, L"Preview:", 0, 226, 87, 56, 20, 0, KIND_NONE, 0, font_bold_);
-    add_slider(3, true, 284, 84, 128, 24, ID_G_VOL_SLIDER, 0, 100);
-    add_ctrl(3, true, WC_STATICW, L"68%", 0, 416, 87, 38, 20, ID_G_VOL_LBL, KIND_NONE, 0, font_bold_);
-    add_btn(3, true, L"Mute", 456, 83, 66, 27, ID_G_MUTE_BTN);
-    add_btn(3, true, L"Pop Live", 528, 83, 84, 27, ID_G_POP_BTN, KIND_PRIMARY_BTN);
-    add_btn(3, true, L"< Prev", 622, 83, 64, 27, ID_G_PREV_PAGE);
-    add_ctrl(3, true, WC_STATICW, L"1 / 2", 0, 692, 87, 46, 20, ID_G_PAGE_LBL, KIND_NONE, 0, font_bold_);
-    add_btn(3, true, L"Next >", 744, 83, 72, 27, ID_G_NEXT_PAGE);
+    add_slider(3, true, 284, 84, 158, 24, ID_G_VOL_SLIDER, 0, 100);
+    add_ctrl(3, true, WC_STATICW, L"68%", 0, 448, 87, 38, 20, ID_G_VOL_LBL, KIND_NONE, 0, font_bold_);
+    add_btn(3, true, L"Mute", 490, 83, 72, 27, ID_G_MUTE_BTN);
+    add_btn(3, true, L"Pop Live", 570, 83, 96, 27, ID_G_POP_BTN, KIND_PRIMARY_BTN);
+    add_ctrl(3, true, WC_STATICW, L"All 24 Themes (Scroll)", 0, 678, 87, 144, 20, ID_G_INFO_LBL, KIND_NONE, 0, font_bold_);
 
-    for (int i = 0; i < kGallerySlots; ++i) {
+    WNDCLASSW gwc{};
+    gwc.lpfnWndProc = SettingsWindow::gallery_wnd_proc;
+    gwc.hInstance = GetModuleHandleW(nullptr);
+    gwc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    gwc.lpszClassName = kGalleryScrollClass;
+    RegisterClassW(&gwc);
+
+    const int gv_x = 214;
+    const int gv_y = 134;
+    const int gv_w = 616;
+    const int gv_h = 434;
+    gallery_scroll_y_ = 0;
+    gallery_view_h_ = px(gv_h);
+    gallery_scroll_hwnd_ = CreateWindowExW(
+        0,
+        kGalleryScrollClass,
+        L"",
+        WS_CHILD | WS_VSCROLL | WS_CLIPCHILDREN,
+        px(gv_x), px(gv_y), px(gv_w), px(gv_h),
+        hwnd,
+        nullptr,
+        GetModuleHandleW(nullptr),
+        this
+    );
+    apply_dark_control_theme(gallery_scroll_hwnd_, L"DarkMode_Explorer");
+
+    const int rows = (kOsdThemeCount + 2) / 3;
+    gallery_content_h_ = px(rows * 142 + 6);
+    for (int i = 0; i < kOsdThemeCount; ++i) {
         const int col = i % 3;
         const int row = i / 3;
-        const int gx = 214 + col * 209;
-        const int gy = 134 + row * 144;
-        add_btn(3, false, L"", gx, gy, 198, 134, ID_G_CARD_0 + i, KIND_GALLERY_CARD);
+        const int gx = col * 200;
+        const int gy = row * 142;
+        HWND card = CreateWindowExW(
+            0, WC_BUTTONW, L"", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+            px(gx), px(gy), px(190), px(132), gallery_scroll_hwnd_,
+            reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_G_CARD_0 + i)),
+            GetModuleHandleW(nullptr), nullptr
+        );
+        set_ctrl_meta(card, KIND_GALLERY_CARD, i);
     }
+
+    SCROLLINFO si{};
+    si.cbSize = sizeof(si);
+    si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+    si.nMin = 0;
+    si.nMax = std::max(0, gallery_content_h_ - 1);
+    si.nPage = static_cast<UINT>(std::max(1, gallery_view_h_));
+    si.nPos = 0;
+    SetScrollInfo(gallery_scroll_hwnd_, SB_VERT, &si, TRUE);
 
     // ==================== TAB 4: AUDIO MIXER ====================
     add_card(4, 214, 70, 616, 152, L"System Endpoints");
@@ -986,22 +1033,103 @@ void SettingsWindow::build_controls(HWND hwnd) {
     for (auto* s : softs) SendMessageW(scmb, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(s));
 }
 
+LRESULT CALLBACK SettingsWindow::gallery_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_NCCREATE) {
+        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
+        return TRUE;
+    }
+    auto* self = reinterpret_cast<SettingsWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+
+    switch (msg) {
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_PAINT: {
+            PAINTSTRUCT ps{};
+            HDC hdc = BeginPaint(hwnd, &ps);
+            RECT rc{};
+            GetClientRect(hwnd, &rc);
+            FillRect(hdc, &rc, self->br_bg_);
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        case WM_DRAWITEM:
+            if (lp) self->handle_draw_item(reinterpret_cast<const DRAWITEMSTRUCT*>(lp));
+            return TRUE;
+        case WM_COMMAND:
+            if (HWND p = GetParent(hwnd)) {
+                SendMessageW(p, WM_COMMAND, wp, lp);
+            }
+            return 0;
+        case WM_VSCROLL: {
+            SCROLLINFO si{};
+            si.cbSize = sizeof(si);
+            si.fMask = SIF_ALL;
+            GetScrollInfo(hwnd, SB_VERT, &si);
+            const float sc = self->cbs_.on_get_dpi_scale ? self->cbs_.on_get_dpi_scale() : 1.0f;
+            const int step = static_cast<int>(std::lround(48.0f * sc));
+            int ny = self->gallery_scroll_y_;
+            switch (LOWORD(wp)) {
+                case SB_LINEUP: ny -= step; break;
+                case SB_LINEDOWN: ny += step; break;
+                case SB_PAGEUP: ny -= std::max(step, self->gallery_view_h_ - step); break;
+                case SB_PAGEDOWN: ny += std::max(step, self->gallery_view_h_ - step); break;
+                case SB_THUMBTRACK:
+                case SB_THUMBPOSITION: ny = si.nTrackPos; break;
+            }
+            self->scroll_gallery_to(ny);
+            return 0;
+        }
+        case WM_MOUSEWHEEL: {
+            const float sc = self->cbs_.on_get_dpi_scale ? self->cbs_.on_get_dpi_scale() : 1.0f;
+            const short delta = GET_WHEEL_DELTA_WPARAM(wp);
+            const int px_scroll = static_cast<int>(std::lround((static_cast<float>(-delta) / 120.0f) * 72.0f * sc));
+            self->scroll_gallery_to(self->gallery_scroll_y_ + px_scroll);
+            return 0;
+        }
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+void SettingsWindow::scroll_gallery_to(int new_y) {
+    if (!gallery_scroll_hwnd_) return;
+    const int max_scroll = std::max(0, gallery_content_h_ - gallery_view_h_);
+    const int clamped = std::clamp(new_y, 0, max_scroll);
+    const int dy = clamped - gallery_scroll_y_;
+    if (dy == 0) return;
+
+    gallery_scroll_y_ = clamped;
+    SCROLLINFO si{};
+    si.cbSize = sizeof(si);
+    si.fMask = SIF_POS;
+    si.nPos = gallery_scroll_y_;
+    SetScrollInfo(gallery_scroll_hwnd_, SB_VERT, &si, TRUE);
+
+    const float sc = cbs_.on_get_dpi_scale ? cbs_.on_get_dpi_scale() : 1.0f;
+    auto px = [sc](int v) { return static_cast<int>(std::lround(v * sc)); };
+    HDWP hdwp = BeginDeferWindowPos(kOsdThemeCount);
+    for (int i = 0; i < kOsdThemeCount; ++i) {
+        if (HWND c = GetDlgItem(gallery_scroll_hwnd_, ID_G_CARD_0 + i)) {
+            const int col = i % 3;
+            const int row = i / 3;
+            hdwp = DeferWindowPos(
+                hdwp, c, nullptr,
+                px(col * 200), px(row * 142) - gallery_scroll_y_, 0, 0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+            );
+        }
+    }
+    EndDeferWindowPos(hdwp);
+    InvalidateRect(gallery_scroll_hwnd_, nullptr, FALSE);
+}
+
 void SettingsWindow::refresh_gallery_cards() {
-    if (!hwnd_) return;
-    const int total_pages = (kOsdThemeCount + kGallerySlots - 1) / kGallerySlots;
-    gallery_page_ = std::clamp(gallery_page_, 0, std::max(0, total_pages - 1));
-
-    wchar_t pbuf[32]{};
-    swprintf(pbuf, 32, L"%d / %d", gallery_page_ + 1, total_pages);
-    SetDlgItemTextW(hwnd_, ID_G_PAGE_LBL, pbuf);
-
-    for (int i = 0; i < kGallerySlots; ++i) {
-        HWND c = GetDlgItem(hwnd_, ID_G_CARD_0 + i);
-        if (!c) continue;
-        const int idx = gallery_page_ * kGallerySlots + i;
-        const bool show = (current_tab_ == 3 && idx < kOsdThemeCount);
-        ShowWindow(c, show ? SW_SHOW : SW_HIDE);
-        if (show) InvalidateRect(c, nullptr, FALSE);
+    if (!gallery_scroll_hwnd_) return;
+    for (int i = 0; i < kOsdThemeCount; ++i) {
+        if (HWND c = GetDlgItem(gallery_scroll_hwnd_, ID_G_CARD_0 + i)) {
+            InvalidateRect(c, nullptr, FALSE);
+        }
     }
 }
 
@@ -1010,6 +1138,9 @@ void SettingsWindow::switch_tab(int idx) {
     for (const auto& c : ctrls_) {
         if (c.tab == -1) continue;
         ShowWindow(c.hwnd, (c.tab == current_tab_) ? SW_SHOW : SW_HIDE);
+    }
+    if (gallery_scroll_hwnd_) {
+        ShowWindow(gallery_scroll_hwnd_, (current_tab_ == 3) ? SW_SHOW : SW_HIDE);
     }
     for (int i = 0; i < kNavTabCount; ++i) {
         if (HWND nb = GetDlgItem(hwnd_, ID_NAV_QUICK + i)) {
@@ -1216,7 +1347,7 @@ void SettingsWindow::populate_controls() {
     PROCESS_MEMORY_COUNTERS pmc{};
     if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
         const double mb = static_cast<double>(pmc.WorkingSetSize) / (1024.0 * 1024.0);
-        swprintf(buf, 128, L"Process RAM (with Web3 Native UI open): %.1f MB  |  15 Built-in OSD Themes  |  Zero WebView2", mb);
+        swprintf(buf, 128, L"Process RAM (with Web3 Native UI open): %.1f MB  |  %d Built-in OSD Themes  |  Zero WebView2", mb, kOsdThemeCount);
         SetDlgItemTextW(hwnd_, ID_A_MEM_LBL, buf);
     }
 
@@ -1285,8 +1416,8 @@ void SettingsWindow::handle_command(WPARAM wp, LPARAM /*lp*/) {
         return;
     }
 
-    if (id >= ID_G_CARD_0 && id < ID_G_CARD_0 + kGallerySlots) {
-        const int theme_idx = gallery_page_ * kGallerySlots + (id - ID_G_CARD_0);
+    if (id >= ID_G_CARD_0 && id < ID_G_CARD_0 + kOsdThemeCount) {
+        const int theme_idx = id - ID_G_CARD_0;
         if (theme_idx >= 0 && theme_idx < kOsdThemeCount) {
             settings_->osd.theme = static_cast<OsdTheme>(theme_idx);
             if (cbs_.on_save) cbs_.on_save(*settings_);
@@ -1526,16 +1657,6 @@ void SettingsWindow::handle_command(WPARAM wp, LPARAM /*lp*/) {
             if (cbs_.on_preview_osd_custom) cbs_.on_preview_osd_custom(gallery_preview_vol_, gallery_preview_muted_);
             else if (cbs_.on_preview_osd) cbs_.on_preview_osd();
             return;
-        case ID_G_PREV_PAGE:
-            if (gallery_page_ > 0) --gallery_page_;
-            refresh_gallery_cards();
-            return;
-        case ID_G_NEXT_PAGE: {
-            const int max_p = (kOsdThemeCount + kGallerySlots - 1) / kGallerySlots - 1;
-            if (gallery_page_ < max_p) ++gallery_page_;
-            refresh_gallery_cards();
-            return;
-        }
 
         // Mixer tab
         case ID_M_REFRESH_BTN: refresh_mixer_apps(); return;

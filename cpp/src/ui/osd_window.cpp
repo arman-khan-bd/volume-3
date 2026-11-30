@@ -49,6 +49,10 @@ static uint32_t effective_accent_rgb(const OsdDisplayParams& p) {
     if (p.config.theme == OsdTheme::AmberStudio) return 0xF59E0B;
     if (p.config.theme == OsdTheme::CyberpunkHud) return 0xF43F5E;
     if (p.config.theme == OsdTheme::NothingDotMatrix) return 0xE11D48;
+    if (p.config.theme == OsdTheme::CyberRadarRing) return 0x22D3EE;
+    if (p.config.theme == OsdTheme::SynthwaveGrid) return 0xEC4899;
+    if (p.config.theme == OsdTheme::MatrixRainHud) return 0x22C55E;
+    if (p.config.theme == OsdTheme::RetroPixelBit) return 0xFACC15;
     return p.config.accent_rgb;
 }
 
@@ -61,6 +65,7 @@ static void theme_base_size(OsdTheme t, int& out_w, int& out_h) {
             out_h = 240;
             break;
         case OsdTheme::MinimalPill:
+        case OsdTheme::StealthCarbonBar:
             out_w = 276;
             out_h = 60;
             break;
@@ -73,10 +78,13 @@ static void theme_base_size(OsdTheme t, int& out_w, int& out_h) {
             out_h = 88;
             break;
         case OsdTheme::Web3CyberOrb:
+        case OsdTheme::CyberRadarRing:
             out_w = 148;
             out_h = 148;
             break;
         case OsdTheme::Web3AuroraGlass:
+        case OsdTheme::Web3PlasmaWave:
+        case OsdTheme::HoloPrismBar:
             out_w = 332;
             out_h = 98;
             break;
@@ -89,10 +97,18 @@ static void theme_base_size(OsdTheme t, int& out_w, int& out_h) {
             out_h = 56;
             break;
         case OsdTheme::CyberpunkHud:
+        case OsdTheme::SynthwaveGrid:
+        case OsdTheme::MatrixRainHud:
             out_w = 334;
             out_h = 96;
             break;
+        case OsdTheme::MinimalFloatingArc:
+            out_w = 220;
+            out_h = 128;
+            break;
         case OsdTheme::NothingDotMatrix:
+        case OsdTheme::LiquidGlassLight:
+        case OsdTheme::RetroPixelBit:
             out_w = 320;
             out_h = 88;
             break;
@@ -179,8 +195,9 @@ static void paint_osd_artwork(
     const std::wstring target_w = utf8_to_wide(p.target_label.empty() ? "Volume" : p.target_label);
     const Gdiplus::RectF box(ox + 1.5f * scale, oy + 1.5f * scale, w - 3.0f * scale, h - 3.0f * scale);
 
-    // 1) Web3 Cyber Orb (circular radial ring HUD)
-    if (p.config.theme == OsdTheme::Web3CyberOrb) {
+    // 1) Circular Orb & Radar Dial (radial HUDs)
+    if (p.config.theme == OsdTheme::Web3CyberOrb || p.config.theme == OsdTheme::CyberRadarRing) {
+        const bool radar = (p.config.theme == OsdTheme::CyberRadarRing);
         const float cx = ox + w * 0.5f;
         const float cy = oy + h * 0.5f;
         const float rad = std::min(w, h) * 0.45f;
@@ -188,28 +205,43 @@ static void paint_osd_artwork(
 
         Gdiplus::LinearGradientBrush orb_bg(
             circle,
-            Gdiplus::Color(246, 13, 18, 34),
-            Gdiplus::Color(246, 22, 16, 46),
+            radar ? Gdiplus::Color(248, 6, 18, 24) : Gdiplus::Color(246, 13, 18, 34),
+            radar ? Gdiplus::Color(248, 8, 32, 36) : Gdiplus::Color(246, 22, 16, 46),
             Gdiplus::LinearGradientModeForwardDiagonal
         );
         g.FillEllipse(&orb_bg, circle);
-        Gdiplus::Pen outer_ring(Gdiplus::Color(110, 56, 189, 248), 1.5f * scale);
+        Gdiplus::Pen outer_ring(radar ? rgb_color(acc, 180) : Gdiplus::Color(110, 56, 189, 248), 1.5f * scale);
         g.DrawEllipse(&outer_ring, circle);
+
+        if (radar) {
+            Gdiplus::Pen tick_pen(Gdiplus::Color(80, 34, 211, 238), 1.2f * scale);
+            for (int k = 0; k < 12; ++k) {
+                const float ang = static_cast<float>(k) * (3.14159265f / 6.0f);
+                const float r1 = rad * 0.86f;
+                const float r2 = rad * 0.94f;
+                g.DrawLine(&tick_pen, cx + std::cos(ang) * r1, cy + std::sin(ang) * r1, cx + std::cos(ang) * r2, cy + std::sin(ang) * r2);
+            }
+        }
 
         const float arc_pad = 12.0f * scale;
         Gdiplus::RectF arc_rc(circle.X + arc_pad, circle.Y + arc_pad, circle.Width - arc_pad * 2.0f, circle.Height - arc_pad * 2.0f);
-        const float stroke = std::max(3.5f, 8.5f * scale);
+        const float stroke = std::max(3.5f, (radar ? 6.5f : 8.5f) * scale);
         Gdiplus::Pen arc_track(Gdiplus::Color(70, 148, 163, 184), stroke);
         arc_track.SetStartCap(Gdiplus::LineCapRound);
         arc_track.SetEndCap(Gdiplus::LineCapRound);
-        g.DrawArc(&arc_track, arc_rc, 135.0f, 270.0f);
+        g.DrawArc(&arc_track, arc_rc, radar ? -90.0f : 135.0f, radar ? 360.0f : 270.0f);
 
         if (eff > 0.005f) {
-            Gdiplus::LinearGradientBrush arc_grad(arc_rc, accent, secondary, Gdiplus::LinearGradientModeHorizontal);
+            Gdiplus::LinearGradientBrush arc_grad(
+                arc_rc,
+                accent,
+                radar ? Gdiplus::Color(255, 16, 185, 129) : secondary,
+                Gdiplus::LinearGradientModeHorizontal
+            );
             Gdiplus::Pen arc_fill(&arc_grad, stroke);
             arc_fill.SetStartCap(Gdiplus::LineCapRound);
             arc_fill.SetEndCap(Gdiplus::LineCapRound);
-            g.DrawArc(&arc_fill, arc_rc, 135.0f, 270.0f * eff);
+            g.DrawArc(&arc_fill, arc_rc, radar ? -90.0f : 135.0f, (radar ? 360.0f : 270.0f) * eff);
         }
 
         Gdiplus::StringFormat center_fmt;
@@ -222,6 +254,38 @@ static void paint_osd_artwork(
         if (p.config.show_target) {
             Gdiplus::RectF tr(ox + 16.0f * scale, cy + 16.0f * scale, w - 32.0f * scale, 18.0f * scale);
             g.DrawString(target_w.c_str(), -1, &small_font, tr, &center_fmt, &accent_brush);
+        }
+        return;
+    }
+
+    // 1b) Floating Semi-Circle Mini Arc Gauge
+    if (p.config.theme == OsdTheme::MinimalFloatingArc) {
+        Gdiplus::SolidBrush arc_bg(Gdiplus::Color(242, 12, 16, 28));
+        Gdiplus::Pen arc_bdr(Gdiplus::Color(100, 129, 140, 248), 1.3f * scale);
+        fill_round_rect(g, box, 18.0f * scale, arc_bg, &arc_bdr);
+
+        const float aw = std::min(w - 40.0f * scale, (h - 28.0f * scale) * 1.55f);
+        const float ax = ox + (w - aw) * 0.5f;
+        const float ay = oy + 14.0f * scale;
+        Gdiplus::RectF arc_rc(ax, ay, aw, aw);
+        const float st = std::max(4.0f, 8.5f * scale);
+        Gdiplus::Pen tr_p(Gdiplus::Color(70, 255, 255, 255), st);
+        tr_p.SetStartCap(Gdiplus::LineCapRound);
+        tr_p.SetEndCap(Gdiplus::LineCapRound);
+        g.DrawArc(&tr_p, arc_rc, 180.0f, 180.0f);
+        if (eff > 0.005f) {
+            Gdiplus::Pen fg_p(accent, st);
+            fg_p.SetStartCap(Gdiplus::LineCapRound);
+            fg_p.SetEndCap(Gdiplus::LineCapRound);
+            g.DrawArc(&fg_p, arc_rc, 180.0f, 180.0f * eff);
+        }
+        Gdiplus::StringFormat cf;
+        cf.SetAlignment(Gdiplus::StringAlignmentCenter);
+        if (p.config.show_percentage) {
+            g.DrawString(pct_buf, -1, &big_pct_font, Gdiplus::RectF(ox, oy + h * 0.44f, w, 28.0f * scale), &cf, &text_brush);
+        }
+        if (p.config.show_target) {
+            g.DrawString(target_w.c_str(), -1, &small_font, Gdiplus::RectF(ox + 12.0f * scale, oy + h - 24.0f * scale, w - 24.0f * scale, 18.0f * scale), &cf, &muted_brush);
         }
         return;
     }
@@ -251,27 +315,54 @@ static void paint_osd_artwork(
     }
 
     // 3) Horizontal themes: background card styling
-    if (p.config.theme == OsdTheme::Web3AuroraGlass) {
+    const bool is_light_glass = (p.config.theme == OsdTheme::LiquidGlassLight);
+    if (p.config.theme == OsdTheme::Web3AuroraGlass || p.config.theme == OsdTheme::HoloPrismBar) {
         Gdiplus::LinearGradientBrush aurora_bg(
             box,
-            Gdiplus::Color(242, 13, 20, 40),
-            Gdiplus::Color(242, 30, 17, 54),
+            p.config.theme == OsdTheme::HoloPrismBar ? Gdiplus::Color(244, 15, 24, 44) : Gdiplus::Color(242, 13, 20, 40),
+            p.config.theme == OsdTheme::HoloPrismBar ? Gdiplus::Color(244, 24, 34, 62) : Gdiplus::Color(242, 30, 17, 54),
             Gdiplus::LinearGradientModeHorizontal
         );
         Gdiplus::LinearGradientBrush aurora_border_brush(box, accent, secondary, Gdiplus::LinearGradientModeHorizontal);
         Gdiplus::Pen aurora_pen(&aurora_border_brush, 1.6f * scale);
         fill_round_rect(g, box, 16.0f * scale, aurora_bg, &aurora_pen);
-    } else if (p.config.theme == OsdTheme::CyberpunkHud) {
-        const float cut = 12.0f * scale;
+    } else if (p.config.theme == OsdTheme::Web3PlasmaWave || p.config.theme == OsdTheme::SynthwaveGrid) {
+        Gdiplus::LinearGradientBrush sw_bg(
+            box,
+            p.config.theme == OsdTheme::SynthwaveGrid ? Gdiplus::Color(246, 28, 12, 46) : Gdiplus::Color(244, 10, 18, 36),
+            p.config.theme == OsdTheme::SynthwaveGrid ? Gdiplus::Color(246, 52, 16, 48) : Gdiplus::Color(244, 16, 28, 56),
+            Gdiplus::LinearGradientModeForwardDiagonal
+        );
+        Gdiplus::Pen sw_pen(accent, 1.5f * scale);
+        fill_round_rect(g, box, 14.0f * scale, sw_bg, &sw_pen);
+    } else if (p.config.theme == OsdTheme::CyberpunkHud || p.config.theme == OsdTheme::StealthCarbonBar) {
+        const float cut = (p.config.theme == OsdTheme::StealthCarbonBar ? 9.0f : 12.0f) * scale;
         Gdiplus::GraphicsPath cp;
         add_chamfer_rect(cp, box, cut);
-        Gdiplus::SolidBrush cp_bg(Gdiplus::Color(246, 10, 12, 20));
+        Gdiplus::SolidBrush cp_bg(p.config.theme == OsdTheme::StealthCarbonBar ? Gdiplus::Color(248, 14, 16, 22) : Gdiplus::Color(246, 10, 12, 20));
         Gdiplus::Pen cp_pen(accent, 1.6f * scale);
         g.FillPath(&cp_bg, &cp);
         g.DrawPath(&cp_pen, &cp);
-        // Subtle corner accent bar
         Gdiplus::SolidBrush corner_br(accent);
         g.FillRectangle(&corner_br, box.X + cut + 4.0f * scale, box.Y + 4.0f * scale, 36.0f * scale, 2.5f * scale);
+    } else if (p.config.theme == OsdTheme::MatrixRainHud) {
+        Gdiplus::SolidBrush m_bg(Gdiplus::Color(246, 6, 18, 10));
+        Gdiplus::Pen m_pen(Gdiplus::Color(210, 34, 197, 94), 1.4f * scale);
+        fill_round_rect(g, box, 8.0f * scale, m_bg, &m_pen);
+    } else if (p.config.theme == OsdTheme::RetroPixelBit) {
+        Gdiplus::SolidBrush r_bg(Gdiplus::Color(248, 18, 18, 28));
+        Gdiplus::Pen r_pen(accent, 2.0f * scale);
+        g.FillRectangle(&r_bg, box);
+        g.DrawRectangle(&r_pen, box);
+    } else if (is_light_glass) {
+        Gdiplus::LinearGradientBrush l_bg(
+            box,
+            Gdiplus::Color(238, 241, 245, 252),
+            Gdiplus::Color(238, 224, 232, 246),
+            Gdiplus::LinearGradientModeVertical
+        );
+        Gdiplus::Pen l_pen(Gdiplus::Color(200, 255, 255, 255), 1.5f * scale);
+        fill_round_rect(g, box, 16.0f * scale, l_bg, &l_pen);
     } else if (p.config.theme == OsdTheme::MacDynamicIsland) {
         Gdiplus::SolidBrush di_bg(Gdiplus::Color(248, 6, 8, 12));
         Gdiplus::Pen di_pen(Gdiplus::Color(80, 255, 255, 255), 1.0f * scale);
@@ -308,15 +399,18 @@ static void paint_osd_artwork(
     Gdiplus::StringFormat right_fmt;
     right_fmt.SetAlignment(Gdiplus::StringAlignmentFar);
 
-    if (p.config.theme == OsdTheme::MinimalPill || p.config.theme == OsdTheme::MacDynamicIsland) {
-        const float badge_w = (p.config.theme == OsdTheme::MacDynamicIsland && p.config.show_target) ? 58.0f * scale : 0.0f;
+    if (p.config.theme == OsdTheme::MinimalPill || p.config.theme == OsdTheme::MacDynamicIsland ||
+        p.config.theme == OsdTheme::StealthCarbonBar) {
+        const bool is_island = (p.config.theme == OsdTheme::MacDynamicIsland);
+        const bool is_stealth = (p.config.theme == OsdTheme::StealthCarbonBar);
+        const float badge_w = ((is_island || is_stealth) && p.config.show_target) ? 60.0f * scale : 0.0f;
         if (badge_w > 0.0f) {
             Gdiplus::RectF br(ox + pad_x, oy + (h - 18.0f * scale) * 0.5f, badge_w, 20.0f * scale);
-            g.DrawString(L"AUDIO", -1, &small_font, br, nullptr, &muted_brush);
+            g.DrawString(is_stealth ? L"VOL" : L"AUDIO", -1, &small_font, br, nullptr, is_stealth ? &accent_brush : &muted_brush);
         }
         const float tr_x = ox + pad_x + badge_w;
         const float tr_w = w - pad_x * 2.0f - badge_w - (p.config.show_percentage ? 50.0f * scale : 0.0f);
-        const float tr_h = 8.0f * scale;
+        const float tr_h = (is_stealth ? 5.0f : 8.0f) * scale;
         const float tr_y = oy + (h - tr_h) / 2.0f;
         fill_round_rect(g, Gdiplus::RectF(tr_x, tr_y, tr_w, tr_h), tr_h / 2.0f, track_brush);
         if (eff > 0.005f) {
@@ -329,10 +423,15 @@ static void paint_osd_artwork(
         return;
     }
 
+    Gdiplus::SolidBrush dark_txt(Gdiplus::Color(255, 15, 23, 42));
+    Gdiplus::SolidBrush light_track(Gdiplus::Color(55, 15, 23, 42));
+    Gdiplus::Brush& active_txt = is_light_glass ? static_cast<Gdiplus::Brush&>(dark_txt) : text_brush;
+    Gdiplus::Brush& active_track = is_light_glass ? static_cast<Gdiplus::Brush&>(light_track) : track_brush;
+
     // Header row: target label + percentage
     if (p.config.show_target) {
         Gdiplus::RectF tr_lbl(ox + pad_x, oy + pad_y, w - pad_x * 2.0f - 54.0f * scale, 22.0f * scale);
-        g.DrawString(target_w.c_str(), -1, &title_font, tr_lbl, nullptr, &text_brush);
+        g.DrawString(target_w.c_str(), -1, &title_font, tr_lbl, nullptr, &active_txt);
     }
     if (p.config.show_percentage) {
         Gdiplus::RectF pr(ox + pad_x, oy + pad_y - 2.0f * scale, w - pad_x * 2.0f, 24.0f * scale);
@@ -343,22 +442,25 @@ static void paint_osd_artwork(
     const float bar_w = w - pad_x * 2.0f;
     const float bar_h = 10.0f * scale;
 
-    if (p.config.theme == OsdTheme::MatrixEqualizer) {
-        const int cols = 14;
-        const float gap = 4.0f * scale;
+    if (p.config.theme == OsdTheme::MatrixEqualizer || p.config.theme == OsdTheme::Web3PlasmaWave) {
+        const bool wave = (p.config.theme == OsdTheme::Web3PlasmaWave);
+        const int cols = wave ? 18 : 14;
+        const float gap = (wave ? 3.0f : 4.0f) * scale;
         const float cw = (bar_w - gap * (cols - 1)) / cols;
         const float max_bh = 34.0f * scale;
         const float base_bottom = oy + h - pad_y;
         const int active_cols = static_cast<int>(std::round(eff * cols));
         for (int i = 0; i < cols; ++i) {
-            const float norm_h = 0.28f + 0.72f * (static_cast<float>(i + 1) / cols);
+            const float norm_h = wave
+                ? (0.35f + 0.65f * std::abs(std::sin(static_cast<float>(i) * 0.55f + 0.6f)))
+                : (0.28f + 0.72f * (static_cast<float>(i + 1) / cols));
             const float ch = max_bh * norm_h;
             const Gdiplus::RectF col_rc(ox + pad_x + i * (cw + gap), base_bottom - ch, cw, ch);
             if (i < active_cols) {
                 Gdiplus::LinearGradientBrush eq_br(col_rc, secondary, accent, Gdiplus::LinearGradientModeVertical);
                 fill_round_rect(g, col_rc, cw * 0.35f, eq_br);
             } else {
-                fill_round_rect(g, col_rc, cw * 0.35f, track_brush);
+                fill_round_rect(g, col_rc, cw * 0.35f, active_track);
             }
         }
     } else if (p.config.theme == OsdTheme::NothingDotMatrix) {
@@ -375,34 +477,39 @@ static void paint_osd_artwork(
                 const float dy = top_y + r * (dot_sz + 3.0f * scale);
                 const bool lit = (c < on_cols);
                 Gdiplus::Brush* br = lit ? (c == on_cols - 1 ? static_cast<Gdiplus::Brush*>(&accent_brush) : &white_dot)
-                                         : static_cast<Gdiplus::Brush*>(&track_brush);
+                                         : static_cast<Gdiplus::Brush*>(&active_track);
                 g.FillEllipse(br, dx, dy, dot_sz, dot_sz);
             }
         }
     } else if (p.config.theme == OsdTheme::Volume2Classic || p.config.theme == OsdTheme::AmberStudio ||
-               p.config.theme == OsdTheme::CyberpunkHud) {
-        const int segs = 20;
-        const float gap = 2.5f * scale;
+               p.config.theme == OsdTheme::CyberpunkHud || p.config.theme == OsdTheme::MatrixRainHud ||
+               p.config.theme == OsdTheme::RetroPixelBit) {
+        const int segs = (p.config.theme == OsdTheme::RetroPixelBit) ? 16 : 20;
+        const float gap = (p.config.theme == OsdTheme::RetroPixelBit ? 3.5f : 2.5f) * scale;
         const float seg_w = (bar_w - gap * (segs - 1)) / segs;
         const int on_count = static_cast<int>(std::round(eff * segs));
         for (int i = 0; i < segs; ++i) {
             Gdiplus::RectF sr(ox + pad_x + i * (seg_w + gap), bar_y - 2.0f * scale, seg_w, bar_h + 3.0f * scale);
-            g.FillRectangle(i < on_count ? &accent_brush : &track_brush, sr);
+            g.FillRectangle(i < on_count ? &accent_brush : &active_track, sr);
         }
-    } else if (p.config.theme == OsdTheme::Web3AuroraGlass) {
+    } else if (p.config.theme == OsdTheme::Web3AuroraGlass || p.config.theme == OsdTheme::SynthwaveGrid ||
+               p.config.theme == OsdTheme::HoloPrismBar) {
         const float rad = bar_h / 2.0f;
-        fill_round_rect(g, Gdiplus::RectF(ox + pad_x, bar_y, bar_w, bar_h), rad, track_brush);
+        fill_round_rect(g, Gdiplus::RectF(ox + pad_x, bar_y, bar_w, bar_h), rad, active_track);
         if (eff > 0.005f) {
             const float fw = std::max(bar_h, bar_w * eff);
             Gdiplus::RectF fg_rc(ox + pad_x, bar_y, fw, bar_h);
             Gdiplus::SolidBrush halo(accent_soft);
             fill_round_rect(g, Gdiplus::RectF(fg_rc.X - 2.0f * scale, fg_rc.Y - 2.0f * scale, fw + 4.0f * scale, bar_h + 4.0f * scale), rad, halo);
-            Gdiplus::LinearGradientBrush grad_fill(fg_rc, accent, secondary, Gdiplus::LinearGradientModeHorizontal);
+            const Gdiplus::Color g2 = (p.config.theme == OsdTheme::SynthwaveGrid)
+                ? Gdiplus::Color(255, 245, 158, 11)
+                : (p.config.theme == OsdTheme::HoloPrismBar ? Gdiplus::Color(255, 16, 185, 129) : secondary);
+            Gdiplus::LinearGradientBrush grad_fill(fg_rc, accent, g2, Gdiplus::LinearGradientModeHorizontal);
             fill_round_rect(g, fg_rc, rad, grad_fill);
         }
     } else {
         const float tr_rad = (p.config.theme == OsdTheme::Win10Metro) ? 1.0f : bar_h / 2.0f;
-        fill_round_rect(g, Gdiplus::RectF(ox + pad_x, bar_y, bar_w, bar_h), tr_rad, track_brush);
+        fill_round_rect(g, Gdiplus::RectF(ox + pad_x, bar_y, bar_w, bar_h), tr_rad, active_track);
         if (eff > 0.005f) {
             fill_round_rect(g, Gdiplus::RectF(ox + pad_x, bar_y, std::max(bar_h, bar_w * eff), bar_h), tr_rad, accent_brush);
         }
