@@ -100,6 +100,16 @@ static void test_config_roundtrip() {
     assert(parsed.zones[0].rect.width == 44 && parsed.zones[0].rect.height == 600);
     assert(parsed.zones[0].target_kind == TargetKind::App);
     assert(parsed.zones[0].target_app == "Chrome");
+
+    // Verify new Web3 / modern OSD themes serialize and parse cleanly
+    parsed.osd.theme = OsdTheme::Web3CyberOrb;
+    Settings parsed2 = ConfigStore::parse(ConfigStore::serialize(parsed), scr, 1.0f);
+    assert(parsed2.osd.theme == OsdTheme::Web3CyberOrb);
+
+    parsed2.osd.theme = OsdTheme::NothingDotMatrix;
+    Settings parsed3 = ConfigStore::parse(ConfigStore::serialize(parsed2), scr, 1.0f);
+    assert(parsed3.osd.theme == OsdTheme::NothingDotMatrix);
+    assert(kOsdThemeCount == 15);
 }
 
 int main() {

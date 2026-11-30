@@ -156,7 +156,7 @@ Settings ConfigStore::parse(const std::string& data, const Rect& screen, float d
             if (key == "enabled") s.osd.enabled = parse_bool_safe(val, s.osd.enabled);
             else if (key == "duration_ms") s.osd.duration_ms = std::clamp(parse_int_safe(val, 1200), 300, 6000);
             else if (key == "position") s.osd.position = static_cast<OsdPosition>(std::clamp(parse_int_safe(val, 0), 0, 7));
-            else if (key == "theme") s.osd.theme = static_cast<OsdTheme>(std::clamp(parse_int_safe(val, 0), 0, 8));
+            else if (key == "theme") s.osd.theme = static_cast<OsdTheme>(std::clamp(parse_int_safe(val, 0), 0, kOsdThemeCount - 1));
             else if (key == "accent_rgb") s.osd.accent_rgb = static_cast<uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
             else if (key == "hide_in_fullscreen") s.osd.hide_in_fullscreen = parse_bool_safe(val, true);
             else if (key == "show_percentage") s.osd.show_percentage = parse_bool_safe(val, true);

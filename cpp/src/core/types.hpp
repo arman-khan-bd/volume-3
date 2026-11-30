@@ -54,7 +54,36 @@ enum class OsdTheme {
     NeonCyan = 6,
     GlassBlue = 7,
     AmberStudio = 8,
+    Web3CyberOrb = 9,
+    Web3AuroraGlass = 10,
+    MatrixEqualizer = 11,
+    MacDynamicIsland = 12,
+    CyberpunkHud = 13,
+    NothingDotMatrix = 14,
 };
+
+inline constexpr int kOsdThemeCount = 15;
+
+inline const wchar_t* osd_theme_name_w(OsdTheme t) noexcept {
+    switch (t) {
+        case OsdTheme::ModernFluent: return L"Modern Dark Fluent";
+        case OsdTheme::Volume2Classic: return L"Volume2 Classic Bar";
+        case OsdTheme::Volume2Vertical: return L"Volume2 Vertical Tower";
+        case OsdTheme::Win11Flyout: return L"Windows 11 Flyout";
+        case OsdTheme::Win10Metro: return L"Windows 10 Metro";
+        case OsdTheme::MinimalPill: return L"Minimal Compact Pill";
+        case OsdTheme::NeonCyan: return L"Neon Cyan HUD";
+        case OsdTheme::GlassBlue: return L"Glass Blue";
+        case OsdTheme::AmberStudio: return L"Amber Studio LED";
+        case OsdTheme::Web3CyberOrb: return L"Web3 Cyber Orb";
+        case OsdTheme::Web3AuroraGlass: return L"Aurora Mesh Glass";
+        case OsdTheme::MatrixEqualizer: return L"Spectrum Equalizer";
+        case OsdTheme::MacDynamicIsland: return L"Dynamic Island Pill";
+        case OsdTheme::CyberpunkHud: return L"Cyberpunk Terminal";
+        case OsdTheme::NothingDotMatrix: return L"Dot Matrix Mono";
+    }
+    return L"Modern Dark Fluent";
+}
 
 struct ScrollZone {
     std::string id = "taskbar-bottom";

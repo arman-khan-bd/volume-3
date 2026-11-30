@@ -157,6 +157,9 @@ void open_settings_ui(AppContext* ctx) {
         ctx->audio.get_mute(v3::TargetKind::Master, "", m);
         ctx->osd.show({ctx->settings.osd, v, m, "Master Volume", true});
     };
+    cbs.on_preview_osd_custom = [ctx](float v, bool m) {
+        ctx->osd.show({ctx->settings.osd, v, m, "Master Volume", true});
+    };
     cbs.on_set_autostart = [](bool en) {
         set_autostart_registered(en);
     };

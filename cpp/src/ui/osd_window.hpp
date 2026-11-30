@@ -30,6 +30,16 @@ public:
 
     static bool is_foreground_fullscreen();
 
+    /// Renders a scaled live OSD theme preview inside a Web3 Gallery card HDC.
+    static void paint_preview_card(
+        HDC hdc,
+        int width,
+        int height,
+        const OsdDisplayParams& params,
+        bool selected,
+        bool hovered
+    );
+
 private:
     static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     void render_layered(const OsdDisplayParams& params);
