@@ -56,17 +56,13 @@ jobs:
           New-Item -ItemType Directory -Force -Path release-out | Out-Null
           Copy-Item "cpp/build/volume-3.exe" "release-out/Volume-3-portable-x64.exe" -Force
 
-          # Build NSIS Setup Installer
-          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
-            $nsisDir = "C:\Program Files (x86)\NSIS"
-            if (Test-Path "$nsisDir\makensis.exe") {
-              $env:PATH = "$nsisDir;$env:PATH"
-            } else {
-              choco install nsis -y
-              $env:PATH = "C:\Program Files (x86)\NSIS;$env:PATH"
-            }
+          # Build Inno Setup 6 Installer (pre-installed on windows-latest)
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source } else { throw "Inno Setup ISCC.exe not found" }
           }
-          makensis "/DAPP_VERSION=$ver" cpp/installer/volume3.nsi
+          & $iscc "/DMyAppVersion=$ver" cpp/installer/volume3.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $setup = Get-Item "cpp/installer/Volume.3_${ver}_x64-setup.exe"
           Copy-Item $setup.FullName "release-out/$($setup.Name)" -Force
@@ -100,20 +96,21 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           $tag = $env:V3_TAG
-          $notes = @"
-          **Volume 3 $tag — Ultra-Light Native C++20 Win32 Edition**
+          @(
+            "**Volume 3 $tag - Ultra-Light Native C++20 Win32 Edition**"
+            ""
+            "- Zero Chromium / WebView2 (~2-4 MB RAM total, instant startup)"
+            "- Native Win32 tabbed UI (Quick Setup, Scroll Areas, Volume Popup, Mixer, Advanced)"
+            "- Anti-aliased GDI+ per-pixel alpha OSD themes + click-through screen edge highlights"
+            "- Windows Taskbar, Top, Left, and Right edge scroll volume control with WASAPI per-app mixer"
+            ""
+            "Downloads:"
+            "- **Installer**: ``Volume.3_${tag.TrimStart('v')}_x64-setup.exe``"
+            "- **Portable EXE**: ``Volume-3-portable-x64.exe``"
+            "- **Portable ZIP**: ``Volume.3_${tag.TrimStart('v')}_x64_portable.zip``"
+          ) | Out-File -FilePath "release-notes.md" -Encoding utf8
 
-          - Zero Chromium / WebView2 (~2–4 MB RAM total, instant startup)
-          - Native Win32 tabbed UI (Quick Setup, Scroll Areas, Volume Popup, Mixer, Advanced)
-          - Anti-aliased GDI+ per-pixel alpha OSD themes + click-through screen edge highlights
-          - Windows Taskbar, Top, Left, and Right edge scroll volume control with WASAPI per-app mixer
-
-          Downloads:
-          - **Installer**: ``Volume.3_*_x64-setup.exe``
-          - **Portable EXE**: ``Volume-3-portable-x64.exe``
-          - **Portable ZIP**: ``Volume.3_*_x64_portable.zip``
-          "@
-
+          $files = @(Get-ChildItem release-out -File | ForEach-Object { $_.FullName })
           $exists = $true
           try {
             gh release view $tag *> $null
@@ -123,8 +120,10 @@ jobs:
           }
 
           if ($exists) {
-            gh release upload $tag release-out/* --clobber
-            gh release edit $tag --draft=false --target "${{ github.sha }}" --title "Volume 3 $tag (C++ Ultra-Light)" --notes $notes
+            gh release upload $tag @files --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release edit $tag --draft=false --target "${{ github.sha }}" --title "Volume 3 $tag (C++ Ultra-Light)" --notes-file release-notes.md
           } else {
-            gh release create $tag release-out/* --target "${{ github.sha }}" --title "Volume 3 $tag (C++ Ultra-Light)" --notes $notes
+            gh release create $tag @files --target "${{ github.sha }}" --title "Volume 3 $tag (C++ Ultra-Light)" --notes-file release-notes.md
           }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
