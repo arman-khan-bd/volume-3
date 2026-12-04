@@ -83,7 +83,7 @@ jobs:
           Get-ChildItem release-out -File | Select-Object Name, Length | Format-Table -AutoSize
 
       - name: Upload Build Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: volume-3-cpp-windows-x64
           path: release-out/*
